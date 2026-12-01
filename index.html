@@ -1,0 +1,2134 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GamepadTest – Matrix</title>
+<style>
+/* ===== 1. VARIABLEN & BASIS ===== */
+:root{
+  --gruen:#00FF41; --gruen-dunkel:#008F11; --gruen-schwach:rgba(0,255,65,.15);
+  --bg:#050A05; --panel:#0A140A; --warn:#FFD400; --fehler:#FF3B3B;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--gruen);
+  font-family:"Fira Code","JetBrains Mono","DejaVu Sans Mono",Consolas,monospace;font-size:14px}
+body{min-height:100vh}
+/* Scanlines + Vignette über allem */
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:9999;
+  background:repeating-linear-gradient(to bottom,rgba(0,0,0,.25) 0 1px,transparent 1px 3px),
+             radial-gradient(ellipse at center,transparent 60%,rgba(0,0,0,.55) 100%)}
+#regen{position:fixed;inset:0;width:100%;height:100%;z-index:0;opacity:.15;pointer-events:none}
+.app{position:relative;z-index:1;padding:10px;max-width:1500px;margin:0 auto}
+h1,h2,h3{font-weight:normal;margin:0}
+h2{font-size:14px;margin-bottom:8px}
+h2::after{content:"_";animation:blinken 1s steps(1) infinite}
+h3{font-size:12px;color:var(--gruen-dunkel);margin:8px 0 4px}
+@keyframes blinken{50%{opacity:0}}
+.blink{animation:blinken 1s steps(1) infinite}
+.warn{color:var(--warn)} .fehler{color:var(--fehler)} .ok{color:var(--gruen)} .dunkel{color:var(--gruen-dunkel)}
+
+/* ===== 2. BEDIENELEMENTE ===== */
+.kopf{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;border:1px solid var(--gruen-dunkel);
+  background:rgba(10,20,10,.9);padding:8px 10px;margin-bottom:8px}
+.kopf h1{font-size:18px;text-shadow:0 0 8px var(--gruen)}
+.kopf label{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+button,select,input[type=range]{font-family:inherit;font-size:13px;color:var(--gruen)}
+button,select{background:var(--bg);border:1px solid var(--gruen-dunkel);padding:4px 8px;cursor:pointer}
+button:hover:not(:disabled),select:hover{border-color:var(--gruen);box-shadow:0 0 8px var(--gruen)}
+button:disabled{opacity:.4;cursor:not-allowed}
+input[type=checkbox]{accent-color:#00FF41}
+input[type=range]{accent-color:#00FF41;width:100%}
+#demoBadge{color:var(--warn);border:1px solid var(--warn);padding:2px 6px}
+.status{border:1px solid var(--gruen-dunkel);background:rgba(10,20,10,.9);padding:6px 10px;margin-bottom:8px;min-height:30px}
+.status.fehler{border-color:var(--fehler)} .status.warn{border-color:var(--warn)}
+
+/* ===== 3. LAYOUT ===== */
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:10px;align-items:start}
+.panel{border:1px solid var(--gruen-dunkel);background:rgba(10,20,10,.88);padding:10px;margin-bottom:10px;position:relative;min-width:0}
+.reihe3{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
+.reihe3 .panel{margin-bottom:0}
+main>.panel,main>.reihe3{margin-bottom:10px}
+@media (max-width:1000px){.layout{grid-template-columns:1fr}}
+
+/* ===== 4. DIAGRAMM ===== */
+#diagrammWrap{position:relative}
+#diagramm svg{width:100%;height:auto;max-height:62vh;display:block;transition:opacity .2s}
+#diagrammWrap.gedimmt #diagramm svg{opacity:.4}
+.keinsignal{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  text-align:center;pointer-events:none;padding:10px}
+.keinsignal.aus{display:none}
+.keinsignal .gross{font-size:22px;text-shadow:0 0 10px var(--gruen);animation:blinken 1.2s steps(1) infinite}
+.keinsignal .klein{font-size:12px;color:var(--gruen-dunkel);margin-top:8px;max-width:520px}
+#checkliste{display:none;font-size:12px;color:var(--warn);margin-top:8px;text-align:left}
+#checkliste.an{display:block}
+.gehaeuse{fill:none;stroke:var(--gruen-dunkel);stroke-width:3}
+.el .form{fill:transparent;stroke:var(--gruen-dunkel);stroke-width:2.5}
+.el text{fill:var(--akzent,var(--gruen-dunkel));font-size:20px;text-anchor:middle;dominant-baseline:central;
+  pointer-events:none;font-family:inherit}
+.el text.klein{font-size:11px}
+.el.aktiv .form{fill:var(--gruen);stroke:var(--gruen);
+  filter:drop-shadow(0 0 6px #00FF41) drop-shadow(0 0 12px #00FF41)}
+.el.aktiv text{fill:var(--bg)}
+.el .fuell{fill:var(--gruen);opacity:.75;pointer-events:none}
+.el.trigger.aktiv .form{fill:transparent}
+.el.trigger.aktiv text{fill:var(--gruen)}
+.el.trigger text{fill:var(--gruen);font-size:16px}
+.el .ring{fill:transparent;stroke:var(--gruen-dunkel);stroke-width:2.5}
+.el .knob{fill:var(--gruen-schwach);stroke:var(--gruen);stroke-width:2}
+.el.stick.aktiv .knob{fill:var(--gruen);filter:drop-shadow(0 0 6px #00FF41) drop-shadow(0 0 12px #00FF41)}
+.el.stick text{font-size:12px}
+
+/* ===== 5. STICK- & TRIGGER-PANELS ===== */
+.stickfeld{width:100%;max-width:220px;display:block;margin:0 auto}
+.stickfeld .skreis{fill:none;stroke:var(--gruen-dunkel);stroke-width:1.5}
+.stickfeld .sachse{stroke:var(--gruen-dunkel);stroke-width:.7;opacity:.6}
+.stickfeld .sdz{fill:none;stroke:var(--gruen);stroke-width:1;stroke-dasharray:4 3}
+.stickfeld .spur{fill:none;stroke:var(--gruen);stroke-width:1;opacity:.45}
+.stickfeld .sroh{fill:none;stroke:var(--gruen);stroke-width:1.5}
+.stickfeld .sgef{fill:var(--gruen);filter:drop-shadow(0 0 4px #00FF41)}
+.stickfeld.l3 .skreis{stroke:var(--gruen);filter:drop-shadow(0 0 5px #00FF41)}
+.werte{font-size:12px;line-height:1.6;margin-top:6px}
+.werte .zeile{display:flex;justify-content:space-between;gap:6px}
+.drift.gruen{color:var(--gruen)} .drift.gelb{color:var(--warn)} .drift.rot{color:var(--fehler)}
+.balkenfeld{height:16px;border:1px solid var(--gruen-dunkel);position:relative;margin:4px 0}
+.balkenfeld .fuell{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--gruen);opacity:.8}
+.led{display:inline-block;width:10px;height:10px;border:1px solid var(--gruen-dunkel);border-radius:50%;vertical-align:middle}
+.led.an{background:var(--gruen);box-shadow:0 0 8px var(--gruen)}
+canvas.verlauf{width:100%;height:40px;border:1px solid var(--gruen-dunkel);display:block;margin-top:4px}
+.triggerblock{margin-bottom:10px}
+
+/* ===== 6. ROH-MATRIX ===== */
+.kacheln{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:4px}
+.kachel{border:1px solid var(--gruen-dunkel);padding:3px 5px;position:relative;overflow:hidden;font-size:11px;min-height:48px}
+.kachel .balken{position:absolute;left:0;bottom:0;height:100%;width:0;background:var(--gruen);opacity:.25;z-index:0}
+.kachel>span{position:relative;z-index:1;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kachel .idx{color:var(--gruen-dunkel)}
+.kachel.aktiv{border-color:var(--gruen);box-shadow:0 0 8px var(--gruen);background:var(--gruen-schwach)}
+.kachel.unbekannt .name{color:var(--warn)}
+.achsenzeile{display:grid;grid-template-columns:34px 130px 1fr 64px;gap:6px;align-items:center;font-size:11px;margin-bottom:3px}
+.achsenzeile .balken{height:12px;border:1px solid var(--gruen-dunkel);position:relative}
+.achsenzeile .mitte{position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--gruen-dunkel)}
+.achsenzeile .fuell{position:absolute;top:0;bottom:0;background:var(--gruen);opacity:.8}
+.achsenzeile .name.unbekannt{color:var(--warn)}
+.achsenzeile .idx{color:var(--gruen-dunkel)}
+
+/* ===== 7. TELEMETRIE, LOG ===== */
+table.telemetrie{width:100%;border-collapse:collapse;font-size:12px}
+table.telemetrie td{padding:2px 4px;vertical-align:top;border-bottom:1px solid rgba(0,143,17,.3)}
+table.telemetrie td:first-child{color:var(--gruen-dunkel);white-space:nowrap;width:1%}
+table.telemetrie td:last-child{word-break:break-all}
+.vib{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+#vibHinweis{font-size:11px;color:var(--gruen-dunkel);margin-top:4px}
+.akku{display:inline-flex;align-items:center;gap:6px;font-size:13px;border:1px solid var(--gruen-dunkel);padding:2px 6px}
+.akku.grau{color:var(--gruen-dunkel)} .akku.gelb{color:var(--warn);border-color:var(--warn)}
+.akku-huelle{position:relative;display:inline-block;width:46px;height:16px;border:1px solid var(--gruen)}
+.akku-huelle::after{content:"";position:absolute;right:-4px;top:3px;width:3px;height:8px;background:var(--gruen)}
+.akku-fuell{display:block;height:100%;width:0;background:var(--gruen)}
+.akku-fuell.akku-ok{background:var(--gruen)}
+.akku-fuell.akku-mittel{background:var(--warn)}
+.akku-fuell.akku-leer{background:var(--fehler);animation:blinken 1s steps(1) infinite}
+.akku-fuell.akku-na{background:#555;width:0}
+.akku-fuell.akku-laedt{background-image:repeating-linear-gradient(45deg,rgba(0,0,0,.35) 0 4px,transparent 4px 8px);
+  background-size:11px 11px;animation:akkuStreifen 1s linear infinite}
+@keyframes akkuStreifen{to{background-position:11px 0}}
+@media (prefers-reduced-motion: reduce){.akku-fuell.akku-leer,.akku-fuell.akku-laedt{animation:none}}
+.akkuliste{list-style:none;margin:6px 0 0;padding:0;font-size:12px}
+.akkuliste li{padding:2px 4px;border-bottom:1px solid rgba(0,143,17,.3);color:var(--gruen-dunkel);word-break:break-word}
+.akkuliste li.aktiv{color:var(--gruen);border-left:3px solid var(--gruen)}
+#akkuHinweis{font-size:11px;margin-top:4px}
+#logListe{list-style:none;margin:0;padding:0;max-height:340px;overflow-y:auto;font-size:12px}
+#logListe li{padding:1px 2px;border-bottom:1px solid rgba(0,143,17,.2);white-space:pre-wrap}
+#logListe li.system{color:var(--warn)}
+#logListe li.analog{color:var(--gruen-dunkel)}
+.logkopf{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:6px;font-size:12px}
+
+/* ===== 8. OVERLAY & DIALOG ===== */
+#overlay{position:fixed;inset:0;z-index:100;background:rgba(5,10,5,.94);display:flex;flex-direction:column;
+  align-items:center;justify-content:center;padding:16px;overflow:auto}
+#overlay.aus{display:none}
+#overlay h1{font-size:34px;text-shadow:0 0 12px var(--gruen);margin-bottom:6px}
+#overlay p{margin:4px 0;text-align:center}
+.profilkacheln{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin:18px 0;max-width:900px}
+.pkachel{width:200px;min-height:84px;text-align:center;padding:10px}
+.pkachel .pn{display:block;font-size:14px}
+.pkachel .pv{display:block;font-size:12px;color:var(--gruen-dunkel);margin-top:6px}
+.pkachel.sel{border-color:var(--gruen);box-shadow:0 0 10px var(--gruen)}
+.pkachel.vorschlag{animation:puls 1.2s ease-in-out infinite;border-color:var(--gruen)}
+@keyframes puls{50%{box-shadow:0 0 18px var(--gruen)}}
+.ovknoepfe{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+dialog{background:var(--panel);color:var(--gruen);border:1px solid var(--gruen);max-width:760px;width:92vw;
+  font-family:inherit;box-shadow:0 0 20px var(--gruen-dunkel)}
+dialog::backdrop{background:rgba(0,0,0,.75)}
+dialog h2{margin-bottom:10px}
+dialog ul{padding-left:18px;line-height:1.6;font-size:13px}
+dialog b{color:var(--warn)}
+/* ===== 9. KALIBRIER-ASSISTENT ===== */
+#kalibDialog{max-width:900px}
+#kalibDialog.busy button{pointer-events:none;opacity:.5}
+#kalibDialog small{color:var(--gruen-dunkel)}
+.kbox{border:1px solid var(--gruen-dunkel);padding:8px 10px;margin:8px 0}
+.kbox.ok{border-color:var(--gruen)} .kbox.warn{border-color:var(--warn);color:var(--warn)}
+.kbox.fehler{border-color:var(--fehler);color:var(--fehler)}
+.balken{height:8px;border:1px solid var(--gruen-dunkel);margin:8px 0}
+.balken>div{height:100%;width:0;background:var(--gruen)}
+.ringe{display:flex;gap:20px;margin:8px 0}
+#kalibInhalt table{width:100%;font-size:12px;border-collapse:collapse}
+#kalibInhalt td,#kalibInhalt th{border-bottom:1px solid var(--gruen-schwach);padding:2px 6px;text-align:left}
+#kalibInhalt label{cursor:pointer}
+</style>
+</head>
+<body>
+<canvas id="regen"></canvas>
+
+<div class="app">
+  <header class="kopf">
+    <h1>&gt; GAMEPAD_TEST v3</h1>
+    <label>Controller: <select id="padSelect"></select></label>
+    <span id="akkuBadge" class="akku" title="Akkustand des gewählten Controllers">
+      <span class="akku-huelle"><span id="akkuFuell" class="akku-fuell akku-na"></span></span>
+      <span id="akkuText">AKKU –</span>
+    </span>
+    <label>Profil: <select id="profilSelect"></select></label>
+    <label><input type="checkbox" id="autoProfil"> Auto-Profil</label>
+    <button id="demoBtn" type="button">Demo ▶</button>
+    <span id="demoBadge" class="blink" hidden>DEMO</span>
+    <label><input type="checkbox" id="regenToggle"> Matrix-Regen</label>
+    <button id="startBtn" type="button">Start-Menü</button>
+    <button id="kalibBtn" type="button" hidden>Sticks kalibrieren</button>
+    <button id="hilfeBtn" type="button">? Hilfe</button>
+  </header>
+
+  <div id="statuszeile" class="status"></div>
+
+  <div class="layout">
+    <main>
+      <section class="panel">
+        <h2>&gt; CONTROLLER</h2>
+        <div id="diagrammWrap" class="gedimmt">
+          <div id="diagramm"></div>
+          <div id="keinSignal" class="keinsignal">
+            <div class="gross">&gt; KEIN SIGNAL. TASTE AM CONTROLLER DRÜCKEN_</div>
+            <div class="klein">Browser geben Controller erst nach einem Tastendruck frei. Das Fenster muss fokussiert sein.</div>
+            <div id="checkliste">
+              Noch nichts erkannt? Checkliste:<br>
+              - USB-Kabel / Bluetooth-Verbindung prüfen<br>
+              - Anderen Browser probieren (Chrome / Firefox)<br>
+              - Steam (Steam-Input) schließen<br>
+              - Siehe „? Hilfe“
+            </div>
+          </div>
+        </div>
+        <div id="profilHinweis" class="dunkel" style="font-size:12px;margin-top:6px"></div>
+      </section>
+
+      <div class="reihe3" id="analogPanels"></div>
+
+      <section class="panel">
+        <h2>&gt; ROH-MATRIX</h2>
+        <h3>BUTTONS</h3>
+        <div id="matrixTasten" class="kacheln"></div>
+        <h3>ACHSEN</h3>
+        <div id="matrixAchsen"></div>
+      </section>
+    </main>
+
+    <aside>
+      <section class="panel">
+        <h2>&gt; TELEMETRIE</h2>
+        <table class="telemetrie"><tbody id="telemetrie"></tbody></table>
+        <div class="vib">
+          <button id="vibSchwach" type="button">Schwach</button>
+          <button id="vibStark" type="button">Stark</button>
+          <button id="vibBeide" type="button">Beide 1 s</button>
+          <button id="vibTrigger" type="button" hidden>Trigger-Rumble</button>
+        </div>
+        <div id="vibHinweis"></div>
+        <h3>&gt; AKKUS_</h3>
+        <ul id="akkuListe" class="akkuliste"></ul>
+        <div id="akkuHinweis" class="dunkel"></div>
+      </section>
+      <section class="panel">
+        <h2>&gt; INPUT-LOG</h2>
+        <div class="logkopf">
+          <button id="logLeeren" type="button">Log leeren</button>
+          <label><input type="checkbox" id="achsenLog" checked> Achsen loggen</label>
+        </div>
+        <ul id="logListe"></ul>
+      </section>
+    </aside>
+  </div>
+</div>
+
+<!-- Start-Overlay -->
+<div id="overlay">
+  <h1>&gt; GAMEPAD_TEST_</h1>
+  <p>Profil wählen oder automatisch erkennen lassen.</p>
+  <p class="warn blink">Taste am Controller drücken, um ihn zu aktivieren</p>
+  <p id="ovErkannt" class="ok"></p>
+  <div id="ovKacheln" class="profilkacheln"></div>
+  <div class="ovknoepfe">
+    <button id="ovAuto" type="button">Automatisch erkennen</button>
+    <button id="ovDemo" type="button">Demo ansehen</button>
+  </div>
+  <p class="dunkel" style="font-size:12px;margin-top:14px">Pfeiltasten: Auswahl · Enter: bestätigen · Esc: schließen</p>
+</div>
+
+<!-- Hilfe-Dialog -->
+<dialog id="hilfe">
+  <h2>&gt; HILFE &amp; BROWSER-HINWEISE</h2>
+  <ul>
+    <li><b>Aktivierung:</b> Browser zeigen Controller erst nach der ersten Eingabe (Fingerprinting-Schutz). Immer erst eine Taste drücken.</li>
+    <li><b>Fokus:</b> Fenster muss im Vordergrund sein; im Hintergrund liefert Chrome keine Daten.</li>
+    <li><b>Sicherer Kontext:</b> file:// und http://localhost funktionieren. Über eine LAN-IP per http blockiert der Browser die Gamepad-API.</li>
+    <li><b>Chrome vs. Firefox:</b> Chrome meldet meist das Standard-Mapping (Trigger als Buttons 6/7). Firefox unter Linux meldet oft kein Mapping: Trigger als Achsen, D-Pad als Achsen oder Hat. Dafür gibt es einen Fallback samt Kalibrierung.</li>
+    <li><b>Steam / Treiber:</b> Steam-Input kann Controller als virtuelles Xbox-360-Pad ausgeben. Dann Profil manuell wählen.</li>
+    <li><b>Manba One / 8BitDo:</b> melden sich oft als Xbox-360-Pad. Die Belegung hängt vom Modus des Controllers ab (X-Input / Switch / PS).</li>
+    <li><b>Profile sind Vorschläge:</b> Die Roh-Matrix zeigt immer die Wahrheit. Unbekannte Indizes werden nie verworfen.</li>
+    <li><b>Trigger:</b> Manche Treiber melden den Ruhewert 0 statt -1. Die Kalibrierung erkennt das automatisch (Reset-Knopf im Trigger-Panel).</li>
+    <li><b>Vibration:</b> Nur in Chrome (Vibration-Actuator) zuverlässig, in Firefox meist nicht.</li>
+    <li><b>Sticks kalibrieren:</b> Nur im Programm, nur für einen original DualSense (PS5) per USB-Kabel, Steam muss geschlossen sein. Erst ein Probelauf (nur vorübergehend), erst nach ausdrücklicher Bestätigung wird dauerhaft gespeichert. Die alten Werte werden vorher gesichert (~/.local/share/gamepadtest/kalibrier-backup/). Xbox, 8BitDo, Manba, PS4 und DualSense Edge: in diesem Programm nicht möglich.</li>
+    <li><b>Akku:</b> Nur im Programm GamepadTest verfügbar (Browser liefern keinen Akkustand). Die Werte kommen aus dem Linux-Treiber (sysfs/upower). PS4/PS5: zuverlässig, per USB und Bluetooth. Xbox: nur mit xpadneo (Bluetooth) oder xone (Dongle), mit dem Standard-Treiber xpad per USB meist kein Wert. 8BitDo/Manba: je nach Modus, im Switch-Modus nur grobe Stufen (mit „~“). Steam-Input verdeckt die Zuordnung (dann „n/v“ oder „*“ = geschätzt). Diagnose: Terminal, <b>python3 ~/GamepadTest/akku.py</b></li>
+  </ul>
+  <form method="dialog"><button>Schließen</button></form>
+</dialog>
+
+<!-- Kalibrier-Assistent (nur im Programm sichtbar) -->
+<dialog id="kalibDialog">
+  <h2 id="kalibTitel">&gt; STICKS KALIBRIEREN</h2>
+  <p class="dunkel" style="font-size:12px">Das Fenster muss im Vordergrund bleiben, sonst kommen keine Stick-Daten.</p>
+  <div id="kalibMeldung"></div>
+  <div id="kalibInhalt"></div>
+  <p><button id="kalibZu" type="button">Schließen / Abbrechen</button></p>
+</dialog>
+
+<script>
+(function () {
+"use strict";
+
+/* ===== 1. KONSTANTEN & EINSTELLUNGEN ===== */
+const LOG_MAX = 200;
+const DZ_STANDARD = 0.08;
+const TRIGGER_SCHWELLE = 0.5;
+const VOLL_SCHWELLE = 0.98;
+const KEIN_SIGNAL_HILFE_MS = 10000;
+const SVGNS = "http://www.w3.org/2000/svg";
+const VERLAUF_LAENGE = 120;
+
+const $ = (id) => document.getElementById(id);
+
+/** Liest einen Wert aus localStorage (sicher, auch wenn gesperrt). */
+function speicherLesen(k, std) {
+  try { const v = localStorage.getItem(k); return v === null ? std : v; } catch (e) { return std; }
+}
+/** Schreibt einen Wert in localStorage (Fehler werden ignoriert). */
+function speicherSchreiben(k, v) {
+  try { localStorage.setItem(k, String(v)); } catch (e) { /* gesperrt */ }
+}
+/** Setzt textContent nur bei Änderung (spart DOM-Arbeit). */
+function setzeText(e, t) {
+  if (e._t !== t) { e.textContent = t; e._t = t; }
+}
+/** Erzeugt ein SVG-Element mit Attributen. */
+function svgEl(tag, attrs, eltern) {
+  const e = document.createElementNS(SVGNS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (eltern) eltern.appendChild(e);
+  return e;
+}
+/** Begrenzt eine Zahl auf einen Bereich. */
+function klemme(v, a, b) { return Math.min(b, Math.max(a, v)); }
+
+/* ===== 2. PROFIL-DATENBANK ===== */
+// W3C-Standard-Mapping (gilt für alle Profile bei gamepad.mapping === "standard")
+const STANDARD_MAPPING = {
+  0: "face_s", 1: "face_e", 2: "face_w", 3: "face_n", 4: "lb", 5: "rb", 6: "lt", 7: "rt",
+  8: "select", 9: "start", 10: "l3", 11: "r3",
+  12: "dpad_up", 13: "dpad_down", 14: "dpad_left", 15: "dpad_right", 16: "home"
+};
+const STANDARD_ACHSEN = { lx: 0, ly: 1, rx: 2, ry: 3 };
+
+// Fallback-Belegungen für mapping === "" (Index -> logische ID bei Buttons, ID -> Index bei Achsen)
+const ROH_XBOX = {
+  buttons: { 0: "face_s", 1: "face_e", 2: "face_w", 3: "face_n", 4: "lb", 5: "rb", 6: "select", 7: "start", 8: "home", 9: "l3", 10: "r3" },
+  achsen: { lx: 0, ly: 1, lt: 2, rx: 3, ry: 4, rt: 5 },
+  dpad: { typ: "achsenpaar", x: 6, y: 7 }
+};
+const ROH_PS = {
+  buttons: { 0: "face_w", 1: "face_s", 2: "face_e", 3: "face_n", 4: "lb", 5: "rb", 6: "lt", 7: "rt",
+             8: "select", 9: "start", 10: "l3", 11: "r3", 12: "home", 13: "extra1" },
+  achsen: { lx: 0, ly: 1, rx: 2, ry: 5, lt: 3, rt: 4 },
+  dpad: { typ: "achsenpaar", x: 6, y: 7 }
+};
+
+const BASIS_LABELS = { dpad_up: "▲", dpad_down: "▼", dpad_left: "◀", dpad_right: "▶",
+                       l3: "L3", r3: "R3", stick_l: "L", stick_r: "R" };
+/** Ergänzt profilspezifische Labels um die Basis-Labels. */
+function labels(o) { return Object.assign({}, BASIS_LABELS, o); }
+
+const FARBEN_PS = { face_s: "#7FB2FF", face_e: "#FF6B6B", face_w: "#FF8AD8", face_n: "#40E0C0" };
+const FARBEN_XBOX = { face_s: "#7CFC00", face_e: "#FF5555", face_w: "#5599FF", face_n: "#FFD400" };
+
+const PROFILE = {
+  ps4: {
+    name: "PS4 (DualShock 4)", familie: "playstation",
+    erkennung: { vid: ["054c"], pid: ["05c4", "09cc", "0ba0"], namen: [/dualshock/i] },
+    labels: labels({ face_s: "✕", face_e: "○", face_w: "□", face_n: "△", lb: "L1", rb: "R1", lt: "L2", rt: "R2",
+                     select: "Share", start: "Options", home: "PS", extra1: "Touchpad" }),
+    farben: FARBEN_PS, standardExtra: { 17: "extra1" }, roh: ROH_PS, hinweis: ""
+  },
+  ps5: {
+    name: "PS5 (DualSense)", familie: "playstation",
+    erkennung: { vid: ["054c"], pid: ["0ce6", "0df2"], namen: [/dualsense/i] },
+    labels: labels({ face_s: "✕", face_e: "○", face_w: "□", face_n: "△", lb: "L1", rb: "R1", lt: "L2", rt: "R2",
+                     select: "Create", start: "Options", home: "PS", extra1: "Touchpad", extra2: "Mic" }),
+    farben: FARBEN_PS, standardExtra: { 17: "extra1", 18: "extra2" }, roh: ROH_PS, hinweis: ""
+  },
+  xboxsx: {
+    name: "Xbox Series X/S", familie: "xbox",
+    erkennung: { vid: ["045e"], pid: ["0b12", "0b13", "0b20", "0b21", "02ea", "02dd", "02d1"], namen: [/xbox (series|one|wireless)/i] },
+    labels: labels({ face_s: "A", face_e: "B", face_w: "X", face_n: "Y", lb: "LB", rb: "RB", lt: "LT", rt: "RT",
+                     select: "View", start: "Menu", home: "Xbox", extra1: "Share" }),
+    farben: FARBEN_XBOX, standardExtra: { 17: "extra1" }, roh: ROH_XBOX, hinweis: ""
+  },
+  xbox360: {
+    name: "Xbox 360", familie: "xbox",
+    erkennung: { vid: ["045e"], pid: ["028e", "028f", "0719"], namen: [/xbox 360|x360|xinput/i] },
+    labels: labels({ face_s: "A", face_e: "B", face_w: "X", face_n: "Y", lb: "LB", rb: "RB", lt: "LT", rt: "RT",
+                     select: "Back", start: "Start", home: "Guide" }),
+    farben: FARBEN_XBOX, standardExtra: {}, roh: ROH_XBOX, hinweis: ""
+  },
+  manba: {
+    name: "Manba One", familie: "xbox",
+    erkennung: { vid: [], pid: [], namen: [/manba/i] },
+    labels: labels({ face_s: "A", face_e: "B", face_w: "X", face_n: "Y", lb: "LB", rb: "RB", lt: "LT", rt: "RT",
+                     select: "Select", start: "Start", home: "Home", extra1: "Capture" }),
+    farben: FARBEN_XBOX, standardExtra: { 17: "extra1" }, roh: ROH_XBOX,
+    hinweis: "Hinweis: Der Controller-Modus (X-Input / Switch / PS) bestimmt die Belegung."
+  },
+  "8bitdo": {
+    name: "8BitDo", familie: "nintendo",
+    erkennung: { vid: ["2dc8"], pid: [], namen: [/8bitdo|8bit ?do/i] },
+    labels: labels({ face_s: "B", face_e: "A", face_w: "Y", face_n: "X", lb: "L", rb: "R", lt: "ZL", rt: "ZR",
+                     select: "−", start: "+", home: "Home", extra1: "★" }),
+    farben: null, standardExtra: { 17: "extra1" }, roh: ROH_XBOX,
+    hinweis: "Nintendo-Layout. Im X-Input-Modus wie Xbox. SN30: Sticks ggf. nicht vorhanden."
+  },
+  generisch: {
+    name: "Generisch / Auto", familie: "generisch",
+    erkennung: { vid: [], pid: [], namen: [] },
+    labels: labels({ face_s: "S", face_e: "O", face_w: "W", face_n: "N", lb: "LB", rb: "RB", lt: "LT", rt: "RT",
+                     select: "Select", start: "Start", home: "Home" }),
+    farben: null, standardExtra: {}, roh: ROH_XBOX,
+    hinweis: "Zusatztasten erscheinen nur in der Roh-Matrix."
+  }
+};
+const PROFIL_REIHENFOLGE = ["ps4", "ps5", "xboxsx", "xbox360", "manba", "8bitdo", "generisch"];
+// Prüfreihenfolge der Erkennung (spezifischste zuerst)
+const ERKENNUNG_REIHENFOLGE = ["manba", "8bitdo", "ps5", "ps4", "xbox360", "xboxsx"];
+const ACHSEN_NAMEN = { lx: "Stick L X", ly: "Stick L Y", rx: "Stick R X", ry: "Stick R Y",
+                       lt: "Trigger L", rt: "Trigger R", dpad_x: "D-Pad X", dpad_y: "D-Pad Y", dpad_hat: "D-Pad Hat" };
+
+/* ===== 3. ERKENNUNG ===== */
+/**
+ * Liest VID/PID aus der Gamepad-ID (Chrome- und Firefox-Format).
+ * @param {string} id Gamepad-ID
+ * @returns {{vid:?string,pid:?string}}
+ */
+function parseId(id) {
+  let m = /Vendor:\s*([0-9a-f]{4}).*Product:\s*([0-9a-f]{4})/i.exec(id);
+  if (m) return { vid: m[1].toLowerCase(), pid: m[2].toLowerCase() };
+  m = /^([0-9a-f]{1,4})-([0-9a-f]{1,4})-/i.exec(id);
+  if (m) return { vid: m[1].padStart(4, "0").toLowerCase(), pid: m[2].padStart(4, "0").toLowerCase() };
+  return { vid: null, pid: null };
+}
+
+/**
+ * Schlägt ein Profil vor: erst Name, dann VID/PID, dann VID allein, sonst Fallback.
+ * @param {string} id Gamepad-ID
+ * @param {string} [mapping] gamepad.mapping
+ * @returns {{profilKey:string, grund:string}}
+ */
+function erkenneProfil(id, mapping) {
+  const { vid, pid } = parseId(id || "");
+  for (const k of ERKENNUNG_REIHENFOLGE) {
+    if (PROFILE[k].erkennung.namen.some((re) => re.test(id))) return { profilKey: k, grund: "Name" };
+  }
+  if (vid && pid) {
+    for (const k of ERKENNUNG_REIHENFOLGE) {
+      const e = PROFILE[k].erkennung;
+      if (e.vid.includes(vid) && e.pid.includes(pid)) return { profilKey: k, grund: "VID/PID" };
+    }
+  }
+  if (vid === "054c") return { profilKey: "ps5", grund: "VID (PID unbekannt)" };
+  if (vid === "045e") return { profilKey: "xboxsx", grund: "VID (PID unbekannt)" };
+  if (vid === "2dc8") return { profilKey: "8bitdo", grund: "VID (PID unbekannt)" };
+  return { profilKey: "generisch", grund: "Fallback" };
+}
+
+/* ===== 4. NORMALISIERUNG ===== */
+/** Dekodiert eine Hat-Achse (8 Richtungen + neutral). */
+function dekodiereHat(w) {
+  const r = { up: false, down: false, left: false, right: false };
+  if (!(w > -1.05 && w < 1.05)) return r;
+  const s = Math.round((w + 1) / (2 / 7));
+  r.up = s === 0 || s === 1 || s === 7;
+  r.right = s >= 1 && s <= 3;
+  r.down = s >= 3 && s <= 5;
+  r.left = s >= 5 && s <= 7;
+  return r;
+}
+
+/** Erzeugt den Zustandsspeicher pro Pad (Kalibrierung, Drift). */
+function neuerPadKontext() {
+  const stick = () => ({ ema: null, seit: null, lx: 0, ly: 0, max: 0 });
+  return { kal: {}, drift: { l: stick(), r: stick() }, hatIndex: undefined };
+}
+
+/**
+ * Wandelt ein (echtes oder simuliertes) Gamepad in einen einheitlichen Zustand um.
+ * @param {Gamepad} gp Gamepad-Objekt
+ * @param {object} profil Profil aus PROFILE
+ * @param {object} ctx Pad-Kontext (Kalibrierung, Drift)
+ * @param {number} ts Zeitstempel (ms)
+ * @param {object} ein Einstellungen (Deadzonen, Schwelle)
+ */
+function normalisiere(gp, profil, ctx, ts, ein) {
+  const std = gp.mapping === "standard";
+  const roh = profil.roh || PROFILE.generisch.roh;
+  const tastenMap = std ? Object.assign({}, STANDARD_MAPPING, profil.standardExtra) : roh.buttons;
+  const achsenIdx = std ? STANDARD_ACHSEN : roh.achsen;
+  const nAchsen = gp.axes.length;
+  const zuordnung = { buttons: new Map(), achsen: new Map() };
+  const tasten = {};
+  const achsenWert = (i) => (Number.isFinite(gp.axes[i]) ? gp.axes[i] : 0);
+
+  // Buttons
+  for (let i = 0; i < gp.buttons.length; i++) {
+    const b = gp.buttons[i];
+    const id = tastenMap[i] || null;
+    const wert = Number.isFinite(b.value) ? b.value : (b.pressed ? 1 : 0);
+    const gedr = typeof b.pressed === "boolean" ? b.pressed : wert > ein.schwelle;
+    zuordnung.buttons.set(i, id);
+    tasten[id || ("B" + i)] = { gedrueckt: gedr, wert, index: "B" + i };
+  }
+
+  // Trigger (Button-Quelle oder Achsen-Quelle mit Kalibrierung)
+  const trigger = {};
+  for (const seite of ["l", "r"]) {
+    const id = seite + "t";
+    let t = null;
+    if (tasten[id]) {
+      const x = tasten[id];
+      t = { wert: x.wert, roh: x.wert, digital: x.gedrueckt || x.wert > ein.schwelle, quelle: "Button", modus: "-" };
+    } else if (achsenIdx[id] !== undefined && achsenIdx[id] < nAchsen) {
+      const ai = achsenIdx[id];
+      const r = achsenWert(ai);
+      const kal = ctx.kal[ai] || (ctx.kal[ai] = { modus: null });
+      if (r < -0.5) kal.modus = "bipolar";
+      else if (kal.modus === null && r > 0.05) kal.modus = "unipolar";
+      let wert = 0;
+      if (kal.modus === "bipolar") wert = (r + 1) / 2;
+      else if (kal.modus === "unipolar") wert = r;
+      wert = klemme(wert, 0, 1);
+      t = { wert, roh: r, digital: wert > ein.schwelle, quelle: "Achse A" + ai, modus: kal.modus === "bipolar" ? "-1..1" : kal.modus === "unipolar" ? "0..1" : "unkalibriert" };
+      zuordnung.achsen.set(ai, id);
+      tasten[id] = { gedrueckt: t.digital, wert, index: "A" + ai };
+    }
+    if (t) { t.voll = t.wert >= VOLL_SCHWELLE; if (!tasten[id]) tasten[id] = { gedrueckt: t.digital, wert: t.wert, index: "?" }; }
+    trigger[seite] = t;
+  }
+
+  // Sticks mit radialer Deadzone und Drift-Erkennung
+  const sticks = {};
+  for (const seite of ["l", "r"]) {
+    const xi = achsenIdx[seite + "x"], yi = achsenIdx[seite + "y"];
+    if (xi === undefined || yi === undefined || xi >= nAchsen || yi >= nAchsen) { sticks[seite] = null; continue; }
+    zuordnung.achsen.set(xi, seite + "x");
+    zuordnung.achsen.set(yi, seite + "y");
+    const dz = klemme(seite === "l" ? ein.dzL : ein.dzR, 0, 0.9);
+    const xr = achsenWert(xi), yr = achsenWert(yi);
+    const betragRoh = Math.hypot(xr, yr);
+    let x = 0, y = 0, inDz = true;
+    if (betragRoh >= dz && betragRoh > 0) {
+      const s = Math.min(1, (betragRoh - dz) / (1 - dz));
+      x = xr / betragRoh * s; y = yr / betragRoh * s; inDz = false;
+    }
+    const d = ctx.drift[seite];
+    const delta = Math.hypot(xr - d.lx, yr - d.ly);
+    d.lx = xr; d.ly = yr;
+    if (betragRoh < 0.35 && delta < 0.01) {
+      if (d.seit === null) d.seit = ts;
+      else if (ts - d.seit >= 1000) d.ema = d.ema === null ? betragRoh : d.ema * 0.97 + betragRoh * 0.03;
+    } else d.seit = null;
+    if (betragRoh > d.max) d.max = betragRoh;
+    sticks[seite] = { x, y, xRoh: xr, yRoh: yr, betragRoh, betrag: Math.hypot(x, y), inDeadzone: inDz, drift: d.ema, max: d.max };
+  }
+
+  // D-Pad (Buttons, Achsenpaar oder Hat)
+  let dpTyp = "Buttons";
+  let dp = { up: false, down: false, left: false, right: false };
+  let hatAchse = -1;
+  if (!std && roh.dpad && !tasten.dpad_up) {
+    if (roh.dpad.typ === "achsenpaar" && Math.max(roh.dpad.x, roh.dpad.y) < nAchsen) dpTyp = "Achsenpaar";
+    else if (roh.dpad.typ === "hat" && roh.dpad.achse < nAchsen) { dpTyp = "Hat"; hatAchse = roh.dpad.achse; }
+  }
+  if (!std && dpTyp === "Buttons" && !tasten.dpad_up) {
+    // Heuristik: Hat-Achse ruht bei ca. 1.2857
+    if (ctx.hatIndex === undefined) {
+      ctx.hatIndex = -1;
+      for (let i = 0; i < nAchsen; i++) if (Math.abs(gp.axes[i] - 1.2857) < 0.02) ctx.hatIndex = i;
+    }
+    if (ctx.hatIndex >= 0) { dpTyp = "Hat"; hatAchse = ctx.hatIndex; }
+  }
+  if (dpTyp === "Achsenpaar") {
+    const x = achsenWert(roh.dpad.x), y = achsenWert(roh.dpad.y);
+    dp = { up: y < -0.5, down: y > 0.5, left: x < -0.5, right: x > 0.5 };
+    zuordnung.achsen.set(roh.dpad.x, "dpad_x");
+    zuordnung.achsen.set(roh.dpad.y, "dpad_y");
+  } else if (dpTyp === "Hat") {
+    dp = dekodiereHat(achsenWert(hatAchse));
+    zuordnung.achsen.set(hatAchse, "dpad_hat");
+    dpTyp = "Hat-Achse A" + hatAchse + (ctx.hatIndex === hatAchse ? " (erkannt)" : "");
+  } else {
+    for (const r of ["up", "down", "left", "right"]) dp[r] = !!(tasten["dpad_" + r] && tasten["dpad_" + r].gedrueckt);
+  }
+  if (dpTyp !== "Buttons") {
+    for (const r of ["up", "down", "left", "right"]) {
+      tasten["dpad_" + r] = { gedrueckt: dp[r], wert: dp[r] ? 1 : 0, index: "A" };
+    }
+  }
+  return { tasten, sticks, trigger, dpad: dp, dpadTyp: dpTyp, zuordnung };
+}
+
+/* ===== 5. SVG-GENERATOR ===== */
+const GEHAEUSE = "M200 90 L600 90 C700 90 760 200 740 330 C725 430 690 470 650 450 C600 425 580 400 540 400 L260 400 C220 400 200 425 150 450 C110 470 75 430 60 330 C40 200 100 90 200 90 Z";
+const SCHULTER = {
+  lb: { x: 100, y: 62, w: 120, h: 26 }, rb: { x: 580, y: 62, w: 120, h: 26 },
+  lt: { x: 100, y: 14, w: 120, h: 42 }, rt: { x: 580, y: 14, w: 120, h: 42 }
+};
+const LAYOUT = {
+  playstation: Object.assign({
+    face: { cx: 610, cy: 215, d: 52, r: 25 }, dpad: { cx: 190, cy: 215, d: 38, s: 34 },
+    stick_l: { x: 290, y: 320, r: 48 }, stick_r: { x: 510, y: 320, r: 48 },
+    select: { x: 268, y: 110, w: 60, h: 22 }, start: { x: 472, y: 110, w: 60, h: 22 },
+    home: { x: 400, y: 232, r: 20 }, extra1: { x: 330, y: 95, w: 140, h: 80 }, extra2: { x: 400, y: 195, r: 9 }
+  }, SCHULTER),
+  xbox: Object.assign({
+    face: { cx: 610, cy: 175, d: 52, r: 25 }, dpad: { cx: 290, cy: 310, d: 38, s: 34 },
+    stick_l: { x: 190, y: 175, r: 48 }, stick_r: { x: 510, y: 310, r: 48 },
+    select: { x: 320, y: 168, w: 60, h: 22 }, start: { x: 420, y: 168, w: 60, h: 22 },
+    home: { x: 400, y: 115, r: 20 }, extra1: { x: 372, y: 215, w: 56, h: 22 }, extra2: { x: 400, y: 265, r: 9 }
+  }, SCHULTER),
+  generisch: Object.assign({
+    face: { cx: 610, cy: 215, d: 52, r: 25 }, dpad: { cx: 190, cy: 215, d: 38, s: 34 },
+    stick_l: { x: 290, y: 320, r: 48 }, stick_r: { x: 510, y: 320, r: 48 },
+    select: { x: 268, y: 110, w: 60, h: 22 }, start: { x: 472, y: 110, w: 60, h: 22 },
+    home: { x: 400, y: 232, r: 20 }, extra1: { x: 365, y: 150, w: 70, h: 26 }, extra2: { x: 400, y: 195, r: 9 }
+  }, SCHULTER)
+};
+LAYOUT.nintendo = LAYOUT.xbox;
+
+/**
+ * Baut das Controller-Diagramm für ein Profil.
+ * @param {object} profil Profil
+ * @returns {{svg:SVGElement, refs:object}}
+ */
+function baueControllerSvg(profil) {
+  const L = LAYOUT[profil.familie] || LAYOUT.generisch;
+  const refs = {};
+  const svg = svgEl("svg", { viewBox: "0 0 800 500", class: "controller-svg" });
+  svgEl("path", { d: GEHAEUSE, class: "gehaeuse" }, svg);
+
+  /** Erzeugt ein Tastenelement (Kreis oder Rechteck) mit Beschriftung. */
+  function knopf(id, geo, text, klasse, klein, farbe) {
+    const g = svgEl("g", { class: "el " + (klasse || ""), "data-ctrl": id }, svg);
+    let form, cx, cy;
+    if (geo.r !== undefined) {
+      form = svgEl("circle", { cx: geo.x, cy: geo.y, r: geo.r, class: "form" }, g);
+      cx = geo.x; cy = geo.y;
+    } else {
+      form = svgEl("rect", { x: geo.x, y: geo.y, width: geo.w, height: geo.h, rx: 6, class: "form" }, g);
+      cx = geo.x + geo.w / 2; cy = geo.y + geo.h / 2;
+    }
+    const t = svgEl("text", { x: cx, y: cy, class: klein ? "klein" : "" }, g);
+    t.textContent = text;
+    if (farbe) t.style.setProperty("--akzent", farbe);
+    refs[id] = { g, form, text: t, geo, cache: "" };
+    return refs[id];
+  }
+
+  // Schultertasten und Trigger (mit Füllung)
+  for (const id of ["lb", "rb"]) knopf(id, L[id], profil.labels[id], "", true);
+  for (const id of ["lt", "rt"]) {
+    const r = knopf(id, L[id], profil.labels[id], "trigger", false);
+    const f = svgEl("rect", { x: L[id].x, y: L[id].y + L[id].h, width: L[id].w, height: 0, class: "fuell" });
+    r.g.insertBefore(f, r.text);
+    r.fuell = f;
+  }
+  // Face-Tasten
+  const F = L.face;
+  const fpos = { face_s: [F.cx, F.cy + F.d], face_e: [F.cx + F.d, F.cy], face_w: [F.cx - F.d, F.cy], face_n: [F.cx, F.cy - F.d] };
+  for (const id in fpos) knopf(id, { x: fpos[id][0], y: fpos[id][1], r: F.r }, profil.labels[id], "", false, profil.farben && profil.farben[id]);
+  // D-Pad
+  const D = L.dpad;
+  const dpos = { dpad_up: [0, -D.d], dpad_down: [0, D.d], dpad_left: [-D.d, 0], dpad_right: [D.d, 0] };
+  for (const id in dpos) knopf(id, { x: D.cx + dpos[id][0] - D.s / 2, y: D.cy + dpos[id][1] - D.s / 2, w: D.s, h: D.s }, profil.labels[id], "", true);
+  // System- und Zusatztasten (nur wenn im Profil beschriftet)
+  for (const id of ["select", "start", "home", "extra1", "extra2"]) {
+    if (profil.labels[id]) knopf(id, L[id], profil.labels[id], "", true);
+  }
+  // Sticks
+  for (const [id, lab] of [["stick_l", "L3"], ["stick_r", "R3"]]) {
+    const s = L[id];
+    const g = svgEl("g", { class: "el stick", "data-ctrl": id }, svg);
+    svgEl("circle", { cx: s.x, cy: s.y, r: s.r, class: "ring" }, g);
+    const knob = svgEl("circle", { cx: s.x, cy: s.y, r: s.r * 0.55, class: "knob" }, g);
+    const t = svgEl("text", { x: s.x, y: s.y + s.r + 16 }, g);
+    t.textContent = lab;
+    refs[id] = { g, knob, geo: s, cache: "" };
+  }
+  return { svg, refs };
+}
+
+/* ===== 6. RENDERER ===== */
+const zustand = {
+  pads: new Map(), aktiverIndex: null, profilKey: "generisch", autoProfil: true, erkennung: null,
+  demoAktiv: false, vorher: null, ctx: {}, fokus: true,
+  letzterFrame: 0, fps: 0, letzterTs: null, updates: 0, rate: 0, rateZeit: 0,
+  keinSignalSeit: performance.now(), letzteTelemetrie: 0, aktuellesPad: null, aktuellesN: null
+};
+const einstellungen = {
+  dzL: parseFloat(speicherLesen("gt.dzl", DZ_STANDARD)),
+  dzR: parseFloat(speicherLesen("gt.dzr", DZ_STANDARD)),
+  schwelle: TRIGGER_SCHWELLE, achsenLog: true
+};
+if (!Number.isFinite(einstellungen.dzL)) einstellungen.dzL = DZ_STANDARD;
+if (!Number.isFinite(einstellungen.dzR)) einstellungen.dzR = DZ_STANDARD;
+
+let diagramm = null; // { svg, refs }
+
+/** Baut das Diagramm für das aktuelle Profil neu auf. */
+function baueDiagramm() {
+  diagramm = baueControllerSvg(PROFILE[zustand.profilKey]);
+  $("diagramm").replaceChildren(diagramm.svg);
+  $("profilHinweis").textContent = PROFILE[zustand.profilKey].hinweis || "";
+}
+
+/** Aktualisiert das Diagramm (nur bei Änderungen). */
+function renderDiagramm(n) {
+  const refs = diagramm.refs;
+  for (const id in refs) {
+    const r = refs[id];
+    if (id === "stick_l" || id === "stick_r") {
+      const s = n.sticks[id === "stick_l" ? "l" : "r"];
+      const taste = n.tasten[id === "stick_l" ? "l3" : "r3"];
+      const x = s ? s.x : 0, y = s ? s.y : 0, akt = !!(taste && taste.gedrueckt);
+      const k = x.toFixed(2) + "," + y.toFixed(2) + "," + akt;
+      if (r.cache !== k) {
+        r.cache = k;
+        r.knob.setAttribute("cx", r.geo.x + x * r.geo.r * 0.45);
+        r.knob.setAttribute("cy", r.geo.y + y * r.geo.r * 0.45);
+        r.g.classList.toggle("aktiv", akt);
+      }
+      continue;
+    }
+    const t = n.tasten[id];
+    const akt = !!(t && t.gedrueckt), w = t ? t.wert : 0;
+    const k = (akt ? 1 : 0) + ":" + w.toFixed(2);
+    if (r.cache === k) continue;
+    r.cache = k;
+    r.g.classList.toggle("aktiv", akt);
+    if (r.fuell) {
+      const h = r.geo.h * w;
+      r.fuell.setAttribute("y", r.geo.y + r.geo.h - h);
+      r.fuell.setAttribute("height", h);
+    } else if (akt && t.wert > 0 && t.wert < 1) {
+      r.form.style.fillOpacity = (0.3 + 0.7 * t.wert).toFixed(2); // analoger Druck
+    } else {
+      r.form.style.fillOpacity = "";
+    }
+  }
+}
+
+/* ----- Stick- und Trigger-Panels ----- */
+const stickUI = {}, triggerUI = {};
+
+/** Baut Stick- und Trigger-Panels einmalig auf. */
+function baueAnalogPanels() {
+  const wurzel = $("analogPanels");
+  for (const seite of ["l", "r"]) {
+    const p = document.createElement("section");
+    p.className = "panel";
+    p.innerHTML =
+      '<h2>&gt; STICK ' + (seite === "l" ? "LINKS" : "RECHTS") + '</h2>' +
+      '<svg viewBox="-110 -110 220 220" class="stickfeld">' +
+      '<circle r="100" class="skreis"/><line x1="-100" x2="100" y1="0" y2="0" class="sachse"/><line y1="-100" y2="100" x1="0" x2="0" class="sachse"/>' +
+      '<circle class="sdz" r="8"/><polyline class="spur" points=""/><circle class="sroh" r="6"/><circle class="sgef" r="4"/></svg>' +
+      '<div class="werte">' +
+      '<div class="zeile"><span>Roh X/Y</span><span class="v-roh">n/v</span></div>' +
+      '<div class="zeile"><span>Gefiltert X/Y</span><span class="v-gef">n/v</span></div>' +
+      '<div class="zeile"><span>Betrag</span><span class="v-betrag">n/v</span></div>' +
+      '<div class="zeile"><span>Max-Betrag</span><span class="v-max">n/v</span></div>' +
+      '<div class="zeile"><span class="drift v-drift">Drift: messe …</span></div>' +
+      '<div class="zeile dunkel"><span class="v-empf"></span></div>' +
+      '<div class="zeile"><span>Deadzone</span><span class="v-dz"></span></div>' +
+      '<input type="range" min="0" max="0.30" step="0.01" class="dz-slider">' +
+      '<button type="button" class="kreisreset" style="margin-top:6px">Kreis-Test zurücksetzen</button></div>';
+    wurzel.appendChild(p);
+    const q = (s) => p.querySelector(s);
+    const ui = { feld: q(".stickfeld"), dz: q(".sdz"), spur: q(".spur"), roh: q(".sroh"), gef: q(".sgef"),
+      vRoh: q(".v-roh"), vGef: q(".v-gef"), vBetrag: q(".v-betrag"), vMax: q(".v-max"), vDrift: q(".v-drift"),
+      vEmpf: q(".v-empf"), vDz: q(".v-dz"), slider: q(".dz-slider"), spurPunkte: [], cache: "" };
+    const dzStart = seite === "l" ? einstellungen.dzL : einstellungen.dzR;
+    ui.slider.value = dzStart;
+    const dzAnzeige = () => {
+      const v = seite === "l" ? einstellungen.dzL : einstellungen.dzR;
+      ui.dz.setAttribute("r", v * 100);
+      ui.vDz.textContent = v.toFixed(2);
+    };
+    ui.slider.addEventListener("input", () => {
+      const v = parseFloat(ui.slider.value);
+      if (seite === "l") { einstellungen.dzL = v; speicherSchreiben("gt.dzl", v); }
+      else { einstellungen.dzR = v; speicherSchreiben("gt.dzr", v); }
+      dzAnzeige();
+    });
+    q(".kreisreset").addEventListener("click", () => {
+      ui.spurPunkte = [];
+      for (const k in zustand.ctx) { zustand.ctx[k].drift[seite].max = 0; }
+    });
+    dzAnzeige();
+    ui.dzAnzeige = dzAnzeige;
+    stickUI[seite] = ui;
+  }
+  // Trigger-Panel
+  const tp = document.createElement("section");
+  tp.className = "panel";
+  tp.innerHTML = '<h2>&gt; TRIGGER L / R</h2>';
+  for (const seite of ["l", "r"]) {
+    const b = document.createElement("div");
+    b.className = "triggerblock";
+    b.innerHTML =
+      '<div class="zeile werte" style="display:flex;justify-content:space-between"><span>Trigger ' + seite.toUpperCase() + '</span>' +
+      '<span><span class="led"></span> <span class="v-dig">aus</span></span></div>' +
+      '<div class="balkenfeld"><div class="fuell"></div></div>' +
+      '<div class="werte"><div class="zeile"><span class="v-proz">0%</span><span class="v-voll dunkel"></span></div>' +
+      '<div class="zeile dunkel"><span>Roh: <span class="v-roh">n/v</span></span><span class="v-quelle"></span></div></div>' +
+      '<canvas class="verlauf" width="240" height="40"></canvas>';
+    tp.appendChild(b);
+    triggerUI[seite] = { fuell: b.querySelector(".fuell"), led: b.querySelector(".led"), dig: b.querySelector(".v-dig"),
+      proz: b.querySelector(".v-proz"), voll: b.querySelector(".v-voll"), roh: b.querySelector(".v-roh"),
+      quelle: b.querySelector(".v-quelle"), cv: b.querySelector("canvas"), verlauf: [] };
+  }
+  const reset = document.createElement("button");
+  reset.type = "button";
+  reset.textContent = "Kalibrierung zurücksetzen";
+  reset.addEventListener("click", () => {
+    for (const k in zustand.ctx) zustand.ctx[k].kal = {};
+    logSystem("Trigger-Kalibrierung zurückgesetzt");
+  });
+  tp.appendChild(reset);
+  wurzel.appendChild(tp);
+}
+
+/** Aktualisiert beide Stick-Panels. */
+function renderSticks(n) {
+  for (const seite of ["l", "r"]) {
+    const ui = stickUI[seite], s = n.sticks[seite];
+    const l3 = n.tasten[seite + "3"];
+    ui.feld.classList.toggle("l3", !!(l3 && l3.gedrueckt));
+    if (!s) { setzeText(ui.vRoh, "n/v"); setzeText(ui.vGef, "n/v"); continue; }
+    ui.roh.setAttribute("cx", s.xRoh * 100); ui.roh.setAttribute("cy", s.yRoh * 100);
+    ui.gef.setAttribute("cx", s.x * 100); ui.gef.setAttribute("cy", s.y * 100);
+    const sp = ui.spurPunkte;
+    const letzter = sp[sp.length - 1];
+    if (!letzter || Math.abs(letzter[0] - s.xRoh) > 0.005 || Math.abs(letzter[1] - s.yRoh) > 0.005) {
+      sp.push([s.xRoh, s.yRoh]);
+      if (sp.length > 60) sp.shift();
+      ui.spur.setAttribute("points", sp.map((p) => (p[0] * 100).toFixed(1) + "," + (p[1] * 100).toFixed(1)).join(" "));
+    }
+    setzeText(ui.vRoh, s.xRoh.toFixed(3) + " / " + s.yRoh.toFixed(3));
+    setzeText(ui.vGef, s.x.toFixed(3) + " / " + s.y.toFixed(3));
+    setzeText(ui.vBetrag, s.betrag.toFixed(3) + (s.inDeadzone ? " (Deadzone)" : ""));
+    setzeText(ui.vMax, s.max.toFixed(3));
+    if (s.drift === null) {
+      setzeText(ui.vDrift, "Drift: messe … (Stick loslassen)");
+      ui.vDrift.className = "drift v-drift";
+      setzeText(ui.vEmpf, "");
+    } else {
+      const d = s.drift;
+      const [txt, kl] = d < 0.05 ? ["OK", "gruen"] : d < 0.12 ? ["leicht", "gelb"] : ["stark – Deadzone erhöhen", "rot"];
+      setzeText(ui.vDrift, "Drift: " + d.toFixed(3) + " " + txt);
+      ui.vDrift.className = "drift v-drift " + kl;
+      setzeText(ui.vEmpf, "empfohlene Deadzone ≥ " + (d + 0.02).toFixed(2));
+    }
+  }
+}
+
+/** Aktualisiert beide Trigger-Panels samt Verlaufsplot. */
+function renderTrigger(n) {
+  for (const seite of ["l", "r"]) {
+    const ui = triggerUI[seite], t = n.trigger[seite];
+    if (!t) { setzeText(ui.proz, "n/v"); continue; }
+    ui.fuell.style.width = (t.wert * 100).toFixed(1) + "%";
+    setzeText(ui.proz, Math.round(t.wert * 100) + "%");
+    setzeText(ui.dig, t.digital ? "AN" : "aus");
+    ui.led.classList.toggle("an", t.digital);
+    setzeText(ui.voll, t.voll ? "VOLL durchgedrückt" : "");
+    setzeText(ui.roh, t.roh.toFixed(3));
+    setzeText(ui.quelle, t.quelle + (t.modus !== "-" ? " · " + t.modus : ""));
+    const v = ui.verlauf;
+    v.push(t.wert);
+    if (v.length > VERLAUF_LAENGE) v.shift();
+    const c = ui.cv.getContext("2d");
+    c.clearRect(0, 0, ui.cv.width, ui.cv.height);
+    c.strokeStyle = "#00FF41"; c.lineWidth = 1.5; c.beginPath();
+    for (let i = 0; i < v.length; i++) {
+      const x = i / (VERLAUF_LAENGE - 1) * ui.cv.width, y = ui.cv.height - 2 - v[i] * (ui.cv.height - 4);
+      if (i === 0) c.moveTo(x, y); else c.lineTo(x, y);
+    }
+    c.stroke();
+  }
+}
+
+/* ----- Roh-Matrix ----- */
+const matrix = { sig: "", b: [], a: [] };
+
+/** Baut Kacheln und Achsenzeilen neu auf. */
+function baueMatrix(gp, n, profil) {
+  const tw = $("matrixTasten"), aw = $("matrixAchsen");
+  tw.replaceChildren(); aw.replaceChildren();
+  matrix.b = []; matrix.a = [];
+  for (let i = 0; i < gp.buttons.length; i++) {
+    const id = n.zuordnung.buttons.get(i);
+    const name = id ? (profil.labels[id] || id) : "Zusatz B" + i + " (unbekannt)";
+    const el = document.createElement("div");
+    el.className = "kachel" + (id ? "" : " unbekannt");
+    el.innerHTML = '<div class="balken"></div><span class="idx">B' + i + '</span><span class="name"></span><span class="wert">0.00</span>';
+    el.querySelector(".name").textContent = name;
+    el.title = id ? id : "unbekannt";
+    tw.appendChild(el);
+    matrix.b.push({ el, balken: el.querySelector(".balken"), wert: el.querySelector(".wert"), k: "" });
+  }
+  for (let i = 0; i < gp.axes.length; i++) {
+    const id = n.zuordnung.achsen.get(i);
+    const el = document.createElement("div");
+    el.className = "achsenzeile";
+    el.innerHTML = '<span class="idx">A' + i + '</span><span class="name' + (id ? "" : " unbekannt") + '"></span>' +
+      '<div class="balken"><div class="mitte"></div><div class="fuell"></div></div><span class="wert">0.000</span>';
+    el.querySelector(".name").textContent = id ? (ACHSEN_NAMEN[id] || id) : "Achse A" + i + " (unbekannt)";
+    aw.appendChild(el);
+    matrix.a.push({ fuell: el.querySelector(".fuell"), wert: el.querySelector(".wert"), k: "" });
+  }
+}
+
+/** Aktualisiert die Roh-Matrix (nur geänderte Zellen). */
+function renderMatrix(gp, n, profil) {
+  const sig = gp.buttons.length + "/" + gp.axes.length + "/" + zustand.profilKey + "/" + gp.mapping;
+  if (sig !== matrix.sig) { baueMatrix(gp, n, profil); matrix.sig = sig; }
+  for (let i = 0; i < gp.buttons.length; i++) {
+    const b = gp.buttons[i], r = matrix.b[i];
+    const w = Number.isFinite(b.value) ? b.value : (b.pressed ? 1 : 0);
+    const k = w.toFixed(2) + (b.pressed ? "1" : "0");
+    if (r.k === k) continue;
+    r.k = k;
+    r.wert.textContent = w.toFixed(2);
+    r.balken.style.width = (w * 100) + "%";
+    r.el.classList.toggle("aktiv", !!b.pressed);
+  }
+  for (let i = 0; i < gp.axes.length; i++) {
+    const v = Number.isFinite(gp.axes[i]) ? gp.axes[i] : 0, r = matrix.a[i];
+    const k = v.toFixed(3);
+    if (r.k === k) continue;
+    r.k = k;
+    r.wert.textContent = (v >= 0 ? "+" : "") + k;
+    const c = klemme(v, -1, 1);
+    r.fuell.style.left = (c < 0 ? 50 + c * 50 : 50) + "%";
+    r.fuell.style.width = Math.abs(c) * 50 + "%";
+  }
+}
+
+/* ===== 7. INPUT-LOG ===== */
+/** Formatiert die aktuelle Uhrzeit mit Millisekunden. */
+function zeitStempel() {
+  const d = new Date(), p = (x, l) => String(x).padStart(l || 2, "0");
+  return p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds()) + "." + p(d.getMilliseconds(), 3);
+}
+/** Fügt einen Log-Eintrag oben ein (Ringpuffer). */
+function logEintrag(text, klasse) {
+  const ul = $("logListe"), li = document.createElement("li");
+  if (klasse) li.className = klasse;
+  li.textContent = zeitStempel() + "  " + text;
+  ul.insertBefore(li, ul.firstChild);
+  while (ul.children.length > LOG_MAX) ul.removeChild(ul.lastChild);
+}
+/** Systemmeldung ins Log. */
+function logSystem(t) { logEintrag("● " + t, "system"); }
+
+/** Erkennt Flanken gegenüber dem vorherigen Zustand und loggt sie. */
+function logFlanken(n, profil) {
+  const v = zustand.vorher;
+  const jetzt = { t: {}, stufe: {}, logWert: {}, dz: {} };
+  const lab = (id) => /^B\d+$/.test(id) ? "Zusatz " + id + " (unbekannt)" : (profil.labels[id] || id);
+  for (const id in n.tasten) {
+    const t = n.tasten[id];
+    jetzt.t[id] = t.gedrueckt;
+    if (v && v.t[id] !== undefined && v.t[id] !== t.gedrueckt) {
+      logEintrag((t.gedrueckt ? "▼ " : "▲ ") + lab(id) + " (" + t.index + ") " + (t.gedrueckt ? "gedrückt" : "losgelassen"));
+    }
+  }
+  for (const seite of ["l", "r"]) {
+    const t = n.trigger[seite];
+    if (t) {
+      const stufe = Math.floor(t.wert * 10);
+      jetzt.stufe[seite] = stufe;
+      jetzt.logWert[seite] = v && v.logWert[seite] !== undefined ? v.logWert[seite] : t.wert;
+      if (v && v.stufe[seite] !== undefined && v.stufe[seite] !== stufe && einstellungen.achsenLog) {
+        logEintrag("◆ " + (profil.labels[seite + "t"] || seite + "t") + " analog " + jetzt.logWert[seite].toFixed(2) + "→" + t.wert.toFixed(2), "analog");
+        jetzt.logWert[seite] = t.wert;
+      }
+    }
+    const s = n.sticks[seite];
+    if (s) {
+      jetzt.dz[seite] = s.inDeadzone;
+      if (v && v.dz[seite] !== undefined && v.dz[seite] !== s.inDeadzone && einstellungen.achsenLog) {
+        logEintrag("◆ Stick " + seite.toUpperCase() + (s.inDeadzone ? " zurück in Deadzone" : " verlässt Deadzone (" + s.x.toFixed(2) + " / " + s.y.toFixed(2) + ")"), "analog");
+      }
+    }
+  }
+  zustand.vorher = jetzt;
+}
+
+/* ===== 8. TELEMETRIE & VIBRATION ===== */
+const TELE_ZEILEN = [
+  ["id", (g) => g.id], ["index", (g) => String(g.index)],
+  ["mapping", (g) => g.mapping || "(kein Standard – Fallback aktiv)", (g) => g.mapping ? "" : "warn"],
+  ["connected", (g) => String(g.connected)],
+  ["Buttons / Achsen", (g) => g.buttons.length + " / " + g.axes.length],
+  ["VID / PID", (g) => { const p = parseId(g.id); return (p.vid || "?") + " / " + (p.pid || "?"); }],
+  ["Profil", () => PROFILE[zustand.profilKey].name + (zustand.autoProfil && zustand.erkennung ? " (Erkennung: " + zustand.erkennung.grund + ")" : " (manuell)")],
+  ["D-Pad", () => zustand.aktuellesN ? zustand.aktuellesN.dpadTyp : "n/v"],
+  ["Eingabe-Updates/s", (g) => g.timestamp === 0 && zustand.rate === 0 ? "n/v" : String(zustand.rate)],
+  ["Render-FPS", () => zustand.fps.toFixed(0)],
+  ["timestamp", (g) => g.timestamp.toFixed(1)],
+  ["Vibration", (g) => zustand.demoAktiv ? "simuliert" : (g.vibrationActuator ? "ja" : "nein")],
+  ["Browser", () => browserName()],
+  ["Secure Context", () => String(window.isSecureContext), () => window.isSecureContext ? "" : "fehler"],
+  ["Akku", () => zustand.akku.telemetrie]
+];
+const teleRefs = [];
+/** Ermittelt den Browser grob aus dem User-Agent. */
+function browserName() {
+  const u = navigator.userAgent;
+  if (/Firefox/.test(u)) return "Firefox";
+  if (/Edg\//.test(u)) return "Edge";
+  if (/Chrome/.test(u)) return "Chrome/Chromium";
+  if (/Safari/.test(u)) return "Safari";
+  return "unbekannt";
+}
+/** Baut die Telemetrie-Tabelle einmalig auf. */
+function baueTelemetrie() {
+  const tb = $("telemetrie");
+  for (const z of TELE_ZEILEN) {
+    const tr = document.createElement("tr"), a = document.createElement("td"), b = document.createElement("td");
+    a.textContent = z[0]; tr.append(a, b); tb.appendChild(tr);
+    teleRefs.push(b);
+  }
+}
+/** Aktualisiert die Telemetrie (max. 4x pro Sekunde). */
+function renderTelemetrie(gp, jetzt) {
+  if (jetzt - zustand.letzteTelemetrie < 250) return;
+  zustand.letzteTelemetrie = jetzt;
+  TELE_ZEILEN.forEach((z, i) => {
+    let t = "–", k = "";
+    if (gp || i >= 11) { try { t = z[1](gp || {}); k = z[2] ? z[2](gp || {}) : ""; } catch (e) { t = "–"; } }
+    if (!gp && i < 11) t = "–";
+    setzeText(teleRefs[i], t);
+    teleRefs[i].className = k;
+  });
+  // Vibrations-Knöpfe
+  let hinweis = "";
+  const echt = !zustand.demoAktiv && gp;
+  const va = echt && gp.vibrationActuator;
+  const ha = echt && gp.hapticActuators && gp.hapticActuators[0] && gp.hapticActuators[0].pulse;
+  $("vibSchwach").disabled = !va || kalib.offen; $("vibStark").disabled = !va || kalib.offen; $("vibBeide").disabled = !(va || ha) || kalib.offen;
+  const tr = !!(va && gp.vibrationActuator.effects && gp.vibrationActuator.effects.includes && gp.vibrationActuator.effects.includes("trigger-rumble"));
+  $("vibTrigger").hidden = !tr;
+  $("vibTrigger").disabled = kalib.offen;
+  if (zustand.demoAktiv) hinweis = "Vibration im Demo-Modus deaktiviert.";
+  else if (!gp) hinweis = "Kein Controller.";
+  else if (!va && !ha) hinweis = "Vibration vom Browser nicht unterstützt.";
+  setzeText($("vibHinweis"), hinweis);
+}
+/** Löst einen Rumble-Effekt am aktiven Controller aus. */
+function vibriere(weak, strong, dauer, typ) {
+  const gp = zustand.aktuellesPad;
+  if (!gp || zustand.demoAktiv) return;
+  if (gp.vibrationActuator) {
+    const opt = typ === "trigger-rumble"
+      ? { startDelay: 0, duration: dauer, weakMagnitude: 0, strongMagnitude: 0, leftTrigger: 1, rightTrigger: 1 }
+      : { startDelay: 0, duration: dauer, weakMagnitude: weak, strongMagnitude: strong };
+    gp.vibrationActuator.playEffect(typ || "dual-rumble", opt)
+      .then((r) => logSystem("Vibration: " + r)).catch((e) => logSystem("Vibration fehlgeschlagen: " + e));
+  } else if (gp.hapticActuators && gp.hapticActuators[0] && gp.hapticActuators[0].pulse) {
+    gp.hapticActuators[0].pulse(Math.max(weak, strong), dauer)
+      .then(() => logSystem("Vibration (haptic) ausgelöst")).catch((e) => logSystem("Vibration fehlgeschlagen: " + e));
+  }
+}
+
+/* ===== 8b. AKKU ===== */
+zustand.akku = { daten: null, letzteZeit: 0, nativ: !!window.GT_NATIV, telemetrie: "–", letzterRender: -9999,
+                 listeSig: "", log: {} };
+
+/** Empfängt Akku-Daten vom Programm (Python). Nur speichern, Rendern macht der Loop. */
+window.gtAkkuUpdate = function (d) { zustand.akku.daten = d; zustand.akku.letzteZeit = performance.now(); };
+
+const AKKU_STOPP = ["controller", "wireless", "gamepad", "interactive", "entertainment"];
+/** Zerlegt einen Namen in relevante Wörter (>= 4 Zeichen, ohne Stoppwörter). */
+function akkuWoerter(n) {
+  return (n.toLowerCase().match(/[a-z0-9]+/g) || []).filter((w) => w.length >= 4 && !AKKU_STOPP.includes(w));
+}
+/**
+ * Ordnet einem Gamepad einen Akku zu.
+ * @param {object} gp Gamepad (id, index)
+ * @param {object[]} pads alle verbundenen Gamepads
+ * @param {object[]} akkus Akku-Liste vom Programm
+ * @returns {{akku:?object, sicherheit:string, grund:string}}
+ */
+function findeAkku(gp, pads, akkus) {
+  const keine = { akku: null, sicherheit: "keine", grund: "" };
+  if (!gp || !akkus || !akkus.length) return keine;
+  const { vid, pid } = parseId(gp.id || "");
+  if (vid && pid) {
+    const kand = akkus.filter((a) => a.vid === vid && a.pid === pid);
+    if (kand.length === 1) return { akku: kand[0], sicherheit: "sicher", grund: "VID:PID" };
+    if (kand.length > 1) {
+      const minJs = (a) => (a.js && a.js.length ? Math.min(...a.js) : 9999);
+      kand.sort((a, b) => minJs(a) - minJs(b));
+      const gleiche = (pads || [gp]).filter((p) => { const q = parseId(p.id || ""); return q.vid === vid && q.pid === pid; })
+        .sort((a, b) => a.index - b.index);
+      let pos = gleiche.findIndex((p) => p.index === gp.index);
+      if (pos < 0) pos = 0;
+      return { akku: kand[Math.min(pos, kand.length - 1)], sicherheit: "geschaetzt", grund: "Reihenfolge (2 gleiche Controller)" };
+    }
+  }
+  // Namensabgleich
+  let n = (gp.id || "").replace(/\s*\(.*$/, "");
+  const fm = /^[0-9a-f]{1,4}-[0-9a-f]{1,4}-(.*)$/i.exec(gp.id || "");
+  if (fm) n = fm[1];
+  n = n.trim().toLowerCase();
+  const wn = akkuWoerter(n);
+  const treffer = akkus.filter((a) => {
+    const an = (a.name || "").toLowerCase();
+    if (!an || !n) return false;
+    if (n.includes(an) || an.includes(n)) return true;
+    const wa = akkuWoerter(an);
+    return wn.filter((w) => wa.includes(w)).length >= 2;
+  });
+  if (treffer.length === 1) return { akku: treffer[0], sicherheit: "geschaetzt", grund: "Name" };
+  return keine;
+}
+
+const AKKU_STATUS = { "Charging": "lädt ⚡", "Discharging": "Akku", "Full": "voll", "Not charging": "Kabel (lädt nicht)", "Unknown": "" };
+const AKKU_BUS = { usb: "USB", bluetooth: "Bluetooth" };
+const AKKU_NV = "Kein Akkuwert: Controller per Kabel ohne Akku, Steam-Input/virtueller Controller, oder Treiber meldet keinen Akku (z. B. Xbox über xpad/USB).";
+
+/** Setzt Badge-Darstellung. */
+function setzeAkkuBadge(text, tip, farbe, fuellKlasse, breite) {
+  setzeText($("akkuText"), text);
+  const b = $("akkuBadge");
+  b.title = tip; b.className = "akku" + (farbe ? " " + farbe : "");
+  const f = $("akkuFuell");
+  f.className = "akku-fuell " + fuellKlasse;
+  f.style.width = breite + "%";
+}
+/** Baut die Akku-Liste nur bei Änderung neu auf. */
+function baueAkkuListe(akkus, aktivKey) {
+  const sig = JSON.stringify(akkus) + "|" + aktivKey;
+  if (sig === zustand.akku.listeSig) return;
+  zustand.akku.listeSig = sig;
+  const ul = $("akkuListe");
+  ul.replaceChildren();
+  for (const a of akkus) {
+    const li = document.createElement("li");
+    if (a.schluessel === aktivKey) li.className = "aktiv";
+    const vp = a.vid && a.pid ? a.vid + ":" + a.pid : "?:?";
+    const p = a.prozent === null || a.prozent === undefined ? "? %" : (a.geschaetzt ? "~" : "") + a.prozent + " %";
+    li.textContent = [a.name, vp, AKKU_BUS[a.bus] || "?", a.mac || "?", p, AKKU_STATUS[a.status] || a.status, a.quelle].join(" · ");
+    ul.appendChild(li);
+  }
+}
+/** Loggt Akku-Ereignisse einmalig pro Pad-Sitzung. */
+function akkuLog(gp, a, z) {
+  const key = "pad" + gp.index + ":" + gp.id;
+  const l = zustand.akku.log[key] || (zustand.akku.log[key] = { erkannt: false, status: null, u20: false, u10: false });
+  const kurzName = (a.name || "Akku").replace(/^Sony Interactive Entertainment /, "").replace(/ Wireless Controller$/, "");
+  const p = a.prozent;
+  if (!l.erkannt) {
+    l.erkannt = true; l.status = a.status;
+    logSystem("Akku erkannt: " + kurzName + " " + (p === null ? "?" : p + " %") + " (" + z.grund + ")");
+  } else if (l.status !== a.status) {
+    logSystem("Akku-Status: " + (AKKU_STATUS[a.status] || a.status || "unbekannt"));
+    l.status = a.status;
+  }
+  if (p !== null && p !== undefined && a.status !== "Charging" && a.status !== "Full") {
+    if (p < 10 && !l.u10) { l.u10 = true; l.u20 = true; logSystem("Akku unter 10 %: " + p + " %"); }
+    else if (p < 20 && !l.u20) { l.u20 = true; logSystem("Akku unter 20 %: " + p + " %"); }
+  }
+}
+/** Zeigt den Akku an (gedrosselt auf 1x/s). */
+function renderAkku(gp, jetzt) {
+  const A = zustand.akku;
+  if (jetzt - A.letzterRender < 1000) return;
+  A.letzterRender = jetzt;
+  const hinweis = (t) => setzeText($("akkuHinweis"), t);
+  const d = A.daten;
+  const akkus = d && Array.isArray(d.akkus) ? d.akkus : [];
+  // Listen-Bereich
+  if (!A.nativ) {
+    const t = "Akku nur im Programm GamepadTest verfügbar (Browser liefern keinen Akkustand)";
+    if (A.listeSig !== "browser") { A.listeSig = "browser"; $("akkuListe").replaceChildren(); }
+    hinweis(t);
+  }
+  // Demo
+  if (zustand.demoAktiv) {
+    setzeAkkuBadge("AKKU 73 % Akku (DEMO)", "Simulierter Akkuwert im Demo-Modus", "", "akku-ok", 73);
+    A.telemetrie = "73 % (DEMO)";
+    if (A.nativ) baueAkkuListe(akkus, null);
+    return;
+  }
+  if (!A.nativ) {
+    setzeAkkuBadge("AKKU n/v", "Akku nur im Programm GamepadTest verfügbar (Browser liefern keinen Akkustand)", "grau", "akku-na", 0);
+    A.telemetrie = "n/v – nur im Programm";
+    return;
+  }
+  const alter = performance.now() - A.letzteZeit;
+  if (!d) {
+    setzeAkkuBadge("AKKU …", "Warte auf Akku-Daten", "grau", "akku-na", 0);
+    A.telemetrie = "warte auf Daten …"; hinweis("Warte auf Akku-Daten …");
+    return;
+  }
+  if (d.fehler) {
+    setzeAkkuBadge("AKKU Fehler", d.fehler, "gelb", "akku-na", 0);
+    A.telemetrie = "Fehler: " + d.fehler; hinweis("Akku-Fehler: " + d.fehler);
+    return;
+  }
+  if (alter > 15000) {
+    setzeAkkuBadge("AKKU ?", "Akku-Daten veraltet", "gelb", "akku-na", 0);
+    A.telemetrie = "Daten veraltet"; hinweis("Akku-Daten veraltet");
+    baueAkkuListe(akkus, null);
+    return;
+  }
+  const mockHinweis = d.mock ? "Testmodus: simulierte Akkus. " : "";
+  if (!gp) {
+    setzeAkkuBadge("AKKU –", "Kein aktiver Controller", "grau", "akku-na", 0);
+    A.telemetrie = "–"; baueAkkuListe(akkus, null);
+    hinweis(mockHinweis + (akkus.length ? "" : "Keine Controller-Akkus gefunden."));
+    return;
+  }
+  const z = findeAkku(gp, holePads(), akkus);
+  if (!z.akku) {
+    setzeAkkuBadge("AKKU n/v", AKKU_NV, "grau", "akku-na", 0);
+    A.telemetrie = "n/v"; baueAkkuListe(akkus, null);
+    hinweis(mockHinweis + AKKU_NV);
+    return;
+  }
+  const a = z.akku, p = a.prozent;
+  const st = AKKU_STATUS[a.status] === undefined ? "" : AKKU_STATUS[a.status];
+  const teile = [];
+  if (p === null || p === undefined) teile.push("?");
+  else teile.push((a.geschaetzt ? "~" : "") + p + " %" + (z.sicherheit === "geschaetzt" ? "*" : ""));
+  if (st) teile.push(st);
+  if (a.bus === "usb" && a.status !== "Discharging" && !st.includes("Kabel")) teile.push("Kabel");
+  let klasse = "akku-na", breite = 0, farbe = "";
+  if (p !== null && p !== undefined) {
+    breite = klemme(p, 0, 100);
+    klasse = p >= 50 ? "akku-ok" : p >= 20 ? "akku-mittel" : "akku-leer";
+  }
+  if (a.status === "Charging") klasse += " akku-laedt";
+  const text = "AKKU " + teile.join(" ");
+  let tip = a.name + " (" + (a.vid && a.pid ? a.vid + ":" + a.pid : "?:?") + "), Quelle: " + a.quelle + ", Zuordnung: " + z.grund;
+  if (a.geschaetzt) tip += ". Wert aus grober Stufe abgeleitet (~)";
+  if (z.sicherheit === "geschaetzt") tip += ". Zuordnung geschätzt (*): " + z.grund;
+  setzeAkkuBadge(text, tip, farbe, klasse, breite);
+  A.telemetrie = teile.join(" ") + " · " + a.quelle;
+  baueAkkuListe(akkus, a.schluessel);
+  hinweis(mockHinweis + (z.sicherheit === "geschaetzt" ? "Zuordnung geschätzt: " + z.grund : ""));
+  akkuLog(gp, a, z);
+}
+
+/* ===== 9. DEMO-MODUS ===== */
+const demo = {
+  dauer: 14,
+  /** Erzeugt ein Fake-Gamepad im Format der echten API. */
+  erzeuge(ts) {
+    const t = (ts / 1000) % this.dauer;
+    const btn = [];
+    for (let i = 0; i < 19; i++) btn.push({ pressed: false, value: 0, touched: false });
+    const an = (i, w) => { btn[i] = { pressed: true, value: w === undefined ? 1 : w, touched: true }; };
+    const seq = (liste, start) => { const k = Math.floor((t - start) / 0.5); if (t >= start && k < liste.length) an(liste[k]); };
+    seq([0, 1, 2, 3, 4, 5], 0);                 // Face-Tasten, Schultern
+    if (t >= 3 && t < 4) { const w = Math.sin(Math.PI * (t - 3)); btn[6] = { pressed: w > 0.5, value: w, touched: true }; }
+    if (t >= 4 && t < 5) { const w = Math.sin(Math.PI * (t - 4)); btn[7] = { pressed: w > 0.5, value: w, touched: true }; }
+    seq([12, 15, 13, 14], 5);                   // D-Pad im Kreis
+    seq([10, 11, 8, 9, 16, 17, 18], 10);       // L3/R3, System, Extras
+    const axes = [0, 0, 0, 0];
+    // leichter Ruhe-Drift links (klein, stabil -> Drift-Anzeige reagiert)
+    axes[0] = 0.04 + Math.sin(ts / 700) * 0.002;
+    axes[1] = -0.03 + Math.cos(ts / 900) * 0.002;
+    if (t >= 7 && t < 10) {                     // Kreis / Acht
+      const w = (t - 7) / 3 * Math.PI * 2;
+      axes[0] = Math.cos(w); axes[1] = Math.sin(w);
+      axes[2] = Math.sin(w); axes[3] = Math.sin(2 * w) * 0.8;
+    }
+    return { id: "DEMO – simulierter Controller", index: -1, mapping: "standard", connected: true,
+             timestamp: ts, buttons: btn, axes, vibrationActuator: null };
+  }
+};
+
+/** Startet oder beendet den Demo-Modus. */
+function setzeDemo(an, grund) {
+  if (zustand.demoAktiv === an) return;
+  zustand.demoAktiv = an;
+  zustand.vorher = null;
+  $("demoBadge").hidden = !an;
+  $("demoBtn").textContent = an ? "Demo ■" : "Demo ▶";
+  logSystem("Demo " + (an ? "an" : "aus") + (grund ? " (" + grund + ")" : ""));
+}
+
+/* ===== 10. MATRIX-REGEN ===== */
+const regen = {
+  cv: $("regen"), c: null, spalten: [], letzt: 0, an: false, groesse: 16,
+  zeichen: "アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲン0123456789",
+  /** Initialisiert Canvas und Größenanpassung. */
+  init() {
+    this.c = this.cv.getContext("2d");
+    const anpassen = () => {
+      this.cv.width = window.innerWidth; this.cv.height = window.innerHeight;
+      const n = Math.ceil(this.cv.width / this.groesse);
+      this.spalten = Array.from({ length: n }, () => Math.random() * this.cv.height / this.groesse);
+    };
+    window.addEventListener("resize", anpassen);
+    anpassen();
+  },
+  /** Schaltet den Regen ein/aus. */
+  setze(an) {
+    this.an = an;
+    this.cv.style.display = an ? "block" : "none";
+    if (!an && this.c) this.c.clearRect(0, 0, this.cv.width, this.cv.height);
+  },
+  /** Zeichnet einen Regen-Frame (gedrosselt auf ca. 20 FPS). */
+  zeichne(ts) {
+    if (!this.an || ts - this.letzt < 50) return;
+    this.letzt = ts;
+    const c = this.c;
+    c.fillStyle = "rgba(5,10,5,0.12)";
+    c.fillRect(0, 0, this.cv.width, this.cv.height);
+    c.fillStyle = "#00FF41";
+    c.font = this.groesse + "px monospace";
+    for (let i = 0; i < this.spalten.length; i++) {
+      const ch = this.zeichen[Math.floor(Math.random() * this.zeichen.length)];
+      c.fillText(ch, i * this.groesse, this.spalten[i] * this.groesse);
+      if (this.spalten[i] * this.groesse > this.cv.height && Math.random() > 0.975) this.spalten[i] = 0;
+      else this.spalten[i]++;
+    }
+  }
+};
+
+/* ===== 11. CONTROLLER-VERWALTUNG, PROFILE, UI ===== */
+/** Liefert alle verbundenen Gamepads (ohne null-Einträge). */
+function holePads() {
+  try {
+    const l = navigator.getGamepads ? navigator.getGamepads() : [];
+    return Array.from(l).filter(Boolean);
+  } catch (e) { return []; }
+}
+/** Kürzt eine ID für die Anzeige. */
+function kurz(id, n) { return id.length > (n || 50) ? id.slice(0, (n || 50) - 1) + "…" : id; }
+
+/** Gespeicherte Profilwahl pro Controller-ID. */
+function profilProId() {
+  try { return JSON.parse(speicherLesen("gt.profilProId", "{}")) || {}; } catch (e) { return {}; }
+}
+
+/** Baut die Controller-Auswahl neu auf. */
+function baueSwitcher() {
+  const sel = $("padSelect");
+  sel.replaceChildren();
+  if (zustand.pads.size === 0) {
+    const o = document.createElement("option");
+    o.textContent = "kein Controller"; o.value = ""; sel.appendChild(o);
+    return;
+  }
+  for (const [i, p] of zustand.pads) {
+    const o = document.createElement("option");
+    o.value = String(i); o.textContent = "#" + i + " – " + kurz(p.id, 40);
+    if (i === zustand.aktiverIndex) o.selected = true;
+    sel.appendChild(o);
+  }
+}
+
+/**
+ * Setzt das aktive Profil.
+ * @param {string} key Profil-Schlüssel
+ * @param {boolean} manuell true bei Auswahl durch den Nutzer
+ */
+function setzeProfil(key, manuell) {
+  if (!PROFILE[key]) return;
+  const geaendert = key !== zustand.profilKey;
+  zustand.profilKey = key;
+  $("profilSelect").value = key;
+  if (manuell) {
+    zustand.autoProfil = false;
+    $("autoProfil").checked = false;
+    speicherSchreiben("gt.autoProfil", false);
+    speicherSchreiben("gt.profil", key);
+    const p = zustand.pads.get(zustand.aktiverIndex);
+    if (p) { const m = profilProId(); m[p.id] = key; speicherSchreiben("gt.profilProId", JSON.stringify(m)); }
+  }
+  if (geaendert) {
+    baueDiagramm();
+    matrix.sig = "";
+    zustand.vorher = null;
+    logSystem("Profil: " + PROFILE[key].name);
+  }
+}
+
+/** Wendet bei Bedarf die automatische Erkennung auf das aktive Pad an. */
+function wendeProfilFuerPadAn() {
+  const p = zustand.pads.get(zustand.aktiverIndex);
+  if (!p) return;
+  zustand.erkennung = erkenneProfil(p.id);
+  const gespeichert = profilProId()[p.id];
+  if (gespeichert && PROFILE[gespeichert] && !zustand.autoProfil) setzeProfil(gespeichert, false);
+  else if (zustand.autoProfil) setzeProfil(zustand.erkennung.profilKey, false);
+  aktualisiereOverlayVorschlag();
+}
+
+/** Macht ein Pad zum aktiven Pad. */
+function setzeAktiv(index) {
+  zustand.aktiverIndex = index;
+  zustand.vorher = null;
+  zustand.letzterTs = null;
+  matrix.sig = "";
+  wendeProfilFuerPadAn();
+  baueSwitcher();
+}
+
+/** Reaktion auf ein neu aufgetauchtes Pad. */
+function neuesPad(gp) {
+  logSystem("Controller #" + gp.index + " verbunden: " + gp.id);
+  zustand.erkennung = erkenneProfil(gp.id);
+  if (zustand.aktiverIndex === null) setzeAktiv(gp.index);
+  else baueSwitcher();
+  if (zustand.demoAktiv) setzeDemo(false, "echter Controller verbunden");
+  aktualisiereOverlayVorschlag();
+}
+/** Reaktion auf ein verschwundenes Pad. */
+function padWeg(index, p) {
+  logSystem("Controller #" + index + " getrennt: " + p.id);
+  if (zustand.aktiverIndex === index) {
+    const rest = [...zustand.pads.keys()];
+    if (rest.length) setzeAktiv(rest[0]);
+    else { zustand.aktiverIndex = null; zustand.keinSignalSeit = performance.now(); zustand.vorher = null; baueSwitcher(); }
+  } else baueSwitcher();
+}
+/** Gleicht den Pad-Bestand mit navigator.getGamepads() ab (Events + Polling). */
+function abgleich() {
+  const liste = holePads();
+  const indizes = new Set(liste.map((p) => p.index));
+  for (const gp of liste) {
+    if (!zustand.pads.has(gp.index)) { zustand.pads.set(gp.index, { id: gp.id }); neuesPad(gp); }
+  }
+  for (const [i, p] of [...zustand.pads]) {
+    if (!indizes.has(i)) { zustand.pads.delete(i); padWeg(i, p); }
+  }
+}
+
+/** Berechnet Text und Klasse der Statuszeile. */
+function berechneStatus() {
+  if (!window.isSecureContext || !("getGamepads" in navigator)) {
+    return { t: "FEHLER: Gamepad-API nicht verfügbar. Die Seite muss über file:// oder http://localhost geöffnet werden (nicht über eine LAN-IP per http).", k: "fehler" };
+  }
+  if (zustand.demoAktiv) return { t: "DEMO-MODUS – simulierter Controller (Profil: " + PROFILE[zustand.profilKey].name + ")", k: "warn" };
+  if (zustand.aktiverIndex === null) return { t: "> KEIN SIGNAL – Taste am Controller drücken_", k: "" };
+  const p = zustand.pads.get(zustand.aktiverIndex);
+  let t = "VERBUNDEN: #" + zustand.aktiverIndex + " – " + kurz(p ? p.id : "", 70);
+  if (!zustand.fokus) return { t: t + "  |  Fenster nicht fokussiert – Eingaben evtl. pausiert", k: "warn" };
+  return { t, k: "" };
+}
+
+/* ----- Start-Overlay ----- */
+const overlay = { sel: 0 };
+/** Baut die Profil-Kacheln im Start-Overlay. */
+function baueOverlay() {
+  const w = $("ovKacheln");
+  PROFIL_REIHENFOLGE.forEach((k, i) => {
+    const p = PROFILE[k], b = document.createElement("button");
+    b.type = "button"; b.className = "pkachel"; b.dataset.key = k;
+    b.innerHTML = '<span class="pn"></span><span class="pv"></span>';
+    b.querySelector(".pn").textContent = p.name;
+    b.querySelector(".pv").textContent = [p.labels.face_s, p.labels.face_e, p.labels.face_w, p.labels.face_n].join(" ");
+    b.addEventListener("click", () => { setzeProfil(k, true); schliesseOverlay(); });
+    w.appendChild(b);
+  });
+  overlay.sel = Math.max(0, PROFIL_REIHENFOLGE.indexOf(zustand.profilKey));
+  markiereOverlay();
+}
+/** Hebt die ausgewählte Kachel hervor. */
+function markiereOverlay() {
+  document.querySelectorAll(".pkachel").forEach((b, i) => b.classList.toggle("sel", i === overlay.sel));
+}
+/** Zeigt den erkannten Profilvorschlag im Overlay an. */
+function aktualisiereOverlayVorschlag() {
+  const v = zustand.erkennung && zustand.pads.size ? zustand.erkennung.profilKey : null;
+  document.querySelectorAll(".pkachel").forEach((b) => b.classList.toggle("vorschlag", b.dataset.key === v));
+  $("ovErkannt").textContent = v ? "Erkannt: " + PROFILE[v].name + " (" + zustand.erkennung.grund + ")" : "";
+  if (v && !$("overlay").classList.contains("aus")) { overlay.sel = PROFIL_REIHENFOLGE.indexOf(v); markiereOverlay(); }
+}
+/** Schließt das Start-Overlay. */
+function schliesseOverlay() { $("overlay").classList.add("aus"); }
+/** Öffnet das Start-Overlay. */
+function oeffneOverlay() { $("overlay").classList.remove("aus"); markiereOverlay(); aktualisiereOverlayVorschlag(); }
+
+/** Verdrahtet alle UI-Elemente. */
+function verdrahteUI() {
+  const ps = $("profilSelect");
+  for (const k of PROFIL_REIHENFOLGE) {
+    const o = document.createElement("option");
+    o.value = k; o.textContent = PROFILE[k].name; ps.appendChild(o);
+  }
+  ps.value = zustand.profilKey;
+  ps.addEventListener("change", () => setzeProfil(ps.value, true));
+  $("padSelect").addEventListener("change", (e) => { if (e.target.value !== "") setzeAktiv(Number(e.target.value)); });
+  const auto = $("autoProfil");
+  auto.checked = zustand.autoProfil;
+  auto.addEventListener("change", () => {
+    zustand.autoProfil = auto.checked;
+    speicherSchreiben("gt.autoProfil", auto.checked);
+    if (auto.checked) {
+      const p = zustand.pads.get(zustand.aktiverIndex);
+      if (p) { const m = profilProId(); delete m[p.id]; speicherSchreiben("gt.profilProId", JSON.stringify(m)); }
+      wendeProfilFuerPadAn();
+    }
+  });
+  $("demoBtn").addEventListener("click", () => setzeDemo(!zustand.demoAktiv));
+  const rt = $("regenToggle");
+  const reduziert = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const gespeichert = speicherLesen("gt.regen", null);
+  rt.checked = gespeichert === null ? !reduziert : gespeichert === "true";
+  regen.setze(rt.checked);
+  rt.addEventListener("change", () => { regen.setze(rt.checked); speicherSchreiben("gt.regen", rt.checked); });
+  $("hilfeBtn").addEventListener("click", () => { const d = $("hilfe"); if (d.showModal) d.showModal(); else d.setAttribute("open", ""); });
+  $("startBtn").addEventListener("click", oeffneOverlay);
+  $("logLeeren").addEventListener("click", () => { $("logListe").replaceChildren(); });
+  $("achsenLog").addEventListener("change", (e) => { einstellungen.achsenLog = e.target.checked; });
+  $("vibSchwach").addEventListener("click", () => vibriere(0.5, 0, 600));
+  $("vibStark").addEventListener("click", () => vibriere(0, 1, 600));
+  $("vibBeide").addEventListener("click", () => vibriere(1, 1, 1000));
+  $("vibTrigger").addEventListener("click", () => vibriere(0, 0, 800, "trigger-rumble"));
+  // Overlay
+  $("ovAuto").addEventListener("click", () => {
+    zustand.autoProfil = true; $("autoProfil").checked = true; speicherSchreiben("gt.autoProfil", true);
+    wendeProfilFuerPadAn(); schliesseOverlay();
+  });
+  $("ovDemo").addEventListener("click", () => { setzeDemo(true); schliesseOverlay(); });
+  document.addEventListener("keydown", (e) => {
+    if ($("overlay").classList.contains("aus")) return;
+    const n = PROFIL_REIHENFOLGE.length;
+    if (e.key === "Escape") { schliesseOverlay(); e.preventDefault(); }
+    else if (e.key === "ArrowRight" || e.key === "ArrowDown") { overlay.sel = (overlay.sel + 1) % n; markiereOverlay(); e.preventDefault(); }
+    else if (e.key === "ArrowLeft" || e.key === "ArrowUp") { overlay.sel = (overlay.sel + n - 1) % n; markiereOverlay(); e.preventDefault(); }
+    else if (e.key === "Enter") { setzeProfil(PROFIL_REIHENFOLGE[overlay.sel], true); schliesseOverlay(); e.preventDefault(); }
+  });
+  // Fenster-Zustand
+  window.addEventListener("blur", () => { zustand.fokus = false; });
+  window.addEventListener("focus", () => { zustand.fokus = true; });
+  document.addEventListener("visibilitychange", () => { zustand.vorher = null; zustand.letzterFrame = 0; });
+  window.addEventListener("gamepadconnected", abgleich);
+  window.addEventListener("gamepaddisconnected", abgleich);
+}
+
+/* ===== 11b. STICK-KALIBRIERUNG (nur im Programm, nicht im Browser) ===== */
+const KALIB_SEKTOREN = 36;
+const KALIB_MITTE_MS = 1500;
+const KALIB_MITTE_MIN = 60;
+const KALIB_RING_MIN = 0.85;
+const KALIB_UMFANG_MIN_S = 8;
+const KALIB_RAM = ["MITTE", "MITTE_FERTIG", "UMFANG", "PROBELAUF", "PROBELAUF_WIEDERHERSTELLUNG", "BEWERTET"];
+const KALIB_FT_NAMEN = ["LL", "LT", "RL", "RT", "LR", "LB", "RR", "RB", "LX", "LY", "RX", "RY"];
+const kalib = {
+  offen: false, obj: null, busy: false, py: "LEER", schritt: 1, pending: {}, eingang: {},
+  mess: null, md: { mitte: null, umfang: null }, vorherMess: null, nachherMess: null, vorherGesendet: false,
+  proben: 0, restore: false, ergebnis: null, umfangCb: null, umfangStart: 0, timer: null
+};
+
+/** Maskiert Text für innerHTML. */
+function esc(t) {
+  return String(t === undefined || t === null ? "" : t).replace(/[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+/** Sektor (0..35, je 10 Grad) für einen Stick-Ausschlag. */
+function kalibSektorIndex(x, y) {
+  const w = (Math.atan2(y, x) + 2 * Math.PI) % (2 * Math.PI);
+  return Math.min(KALIB_SEKTOREN - 1, Math.floor(w / (Math.PI / 18)));
+}
+function kalibVerfuegbar() {
+  return !!(window.GT_NATIV && window.GT_NATIV.kalib && window.qt && window.qt.webChannelTransport && typeof QWebChannel !== "undefined");
+}
+function kalibVerbinde() {
+  if (!kalibVerfuegbar()) return;
+  new QWebChannel(window.qt.webChannelTransport, (kanal) => {
+    kalib.obj = kanal.objects.gtKalib;
+    window.__gtKalibObj = kalib.obj;
+    $("kalibBtn").hidden = false;
+  });
+}
+
+/** Push von Python (asynchrones Ergebnis eines Auftrags). */
+window.gtKalibMeldung = function (d) {
+  if (d.befehl === "zeitlimit") {
+    kalib.py = d.zustand || "LEER";
+    if (kalib.offen) kalibFehlerSeite(d);
+    return;
+  }
+  const f = kalib.pending[d.auftrag];
+  if (f) { delete kalib.pending[d.auftrag]; f(d); } else kalib.eingang[d.auftrag] = d;
+};
+
+/** Ruft einen Befehl in Python auf; liefert Promise mit dem Ergebnis. */
+function kalibRufe(befehl, extra) {
+  return new Promise((resolve) => {
+    if (!kalib.obj) { resolve({ ok: false, fehler: true, meldung: "Keine Verbindung zum Programm." }); return; }
+    kalib.busy = true;
+    $("kalibDialog").classList.add("busy");
+    const fertig = (d) => {
+      kalib.busy = false;
+      $("kalibDialog").classList.remove("busy");
+      if (d.zustand) kalib.py = d.zustand;
+      resolve(d);
+    };
+    kalib.obj.aufruf(JSON.stringify(Object.assign({ befehl }, extra || {})), (antwort) => {
+      let a;
+      try { a = JSON.parse(antwort); } catch (e) { a = { ok: false, meldung: "Ungültige Antwort." }; }
+      if (!a.ok) { fertig(a); return; }
+      if (kalib.eingang[a.auftrag]) { const d = kalib.eingang[a.auftrag]; delete kalib.eingang[a.auftrag]; fertig(d); }
+      else kalib.pending[a.auftrag] = fertig;
+    });
+  });
+}
+
+/* --- Messung --- */
+function kalibNeueMess(art, ziel) {
+  return { art, ziel, start: performance.now(), erledigt: false, fertig: null,
+           mitte: { l: [], r: [] }, umfang: { l: new Array(KALIB_SEKTOREN).fill(0), r: new Array(KALIB_SEKTOREN).fill(0) } };
+}
+function kalibMessStopp() { kalib.mess = null; kalib.umfangCb = null; }
+
+/** Wird im Haupt-Loop aufgerufen, solange der Assistent offen ist. */
+function kalibMessTick(n, ts) {
+  const m = kalib.mess;
+  if (!m || m.erledigt) return;
+  let l = null, r = null;
+  if (n && n.sticks && n.sticks.l && n.sticks.r) {
+    l = [n.sticks.l.xRoh, n.sticks.l.yRoh]; r = [n.sticks.r.xRoh, n.sticks.r.yRoh];
+  } else if (window.GT_NATIV && window.GT_NATIV.kalibMock) {
+    // Testmodus ohne Pad: synthetische Werte (vorher schlechter, nachher gut)
+    const nach = m.ziel !== "vorher";
+    const off = nach ? 0.01 : 0.07, rad = nach ? 1.0 : 0.92;
+    if (m.art === "mitte") {
+      l = [off + (Math.random() - 0.5) * 0.01, (Math.random() - 0.5) * 0.01];
+      r = [off + (Math.random() - 0.5) * 0.01, (Math.random() - 0.5) * 0.01];
+    } else {
+      const w = (ts / 200) % (2 * Math.PI);
+      l = [Math.cos(w) * rad, Math.sin(w) * rad]; r = [Math.cos(-w) * rad, Math.sin(-w) * rad];
+    }
+  } else return;
+  if (m.art === "mitte") {
+    m.mitte.l.push(l); m.mitte.r.push(r);
+    if (ts - m.start >= KALIB_MITTE_MS) { m.erledigt = true; kalibZeichneMess(ts); if (m.fertig) m.fertig(m); return; }
+  } else {
+    [["l", l], ["r", r]].forEach(([s, p]) => {
+      const i = kalibSektorIndex(p[0], p[1]), rr = Math.hypot(p[0], p[1]);
+      if (rr > m.umfang[s][i]) m.umfang[s][i] = rr;
+    });
+  }
+  kalibZeichneMess(ts);
+}
+
+function kalibRingHtml(id) {
+  let p = "";
+  for (let i = 0; i < KALIB_SEKTOREN; i++) {
+    const a0 = (i * 10 + 1) * Math.PI / 180, a1 = (i * 10 + 9) * Math.PI / 180;
+    const pt = (a) => (50 + 40 * Math.cos(a)).toFixed(2) + " " + (50 - 40 * Math.sin(a)).toFixed(2);
+    p += '<path d="M ' + pt(a0) + " A 40 40 0 0 0 " + pt(a1) + '" fill="none" stroke="#008F11" stroke-width="6"/>';
+  }
+  return '<svg id="' + id + '" viewBox="0 0 100 100" width="130" height="130">' + p + "</svg>";
+}
+function kalibFuelleRing(id, werte) {
+  const pfade = document.querySelectorAll("#" + id + " path");
+  pfade.forEach((p, i) => p.setAttribute("stroke", (werte[i] || 0) >= KALIB_RING_MIN ? "#00FF41" : "#008F11"));
+}
+function kalibZeichneMess(ts) {
+  const m = kalib.mess;
+  if (!m) return;
+  if (m.art === "mitte") {
+    const b = $("kalibBalken");
+    if (b) b.style.width = Math.min(100, (ts - m.start) / KALIB_MITTE_MS * 100) + "%";
+  } else {
+    kalibFuelleRing("kalibRing_l", m.umfang.l);
+    kalibFuelleRing("kalibRing_r", m.umfang.r);
+    const voll = m.umfang.l.every((v) => v >= KALIB_RING_MIN) && m.umfang.r.every((v) => v >= KALIB_RING_MIN);
+    if (kalib.umfangCb) kalib.umfangCb(voll, ts);
+  }
+}
+
+/* --- Darstellung --- */
+function kalibTitel(t) { $("kalibTitel").textContent = "> STICKS KALIBRIEREN - " + t; }
+function kalibInhalt(html) { $("kalibMeldung").innerHTML = ""; $("kalibInhalt").innerHTML = html; }
+function kalibBox(art, text) {
+  $("kalibMeldung").innerHTML = '<div class="kbox ' + art + '">' + esc(text) + "</div>";
+}
+function kalibKnopf(id, fn) { const e = $(id); if (e) e.addEventListener("click", fn); }
+
+/** Fehlerseite: alles zurückgesetzt, Neustart des Assistenten möglich. */
+function kalibFehlerSeite(r) {
+  kalibMessStopp();
+  kalibTitel("Abbruch");
+  kalibInhalt('<div class="kbox fehler">' + esc(r.meldung || "Unbekannter Fehler.") + "</div>" +
+    '<p class="dunkel">Der Assistent wurde beendet. Du kannst neu beginnen.</p>' +
+    '<button id="kfNeu" type="button">Neu beginnen</button>');
+  kalibKnopf("kfNeu", kalibSchritt1);
+}
+/** Verarbeitet eine Antwort; gibt true zurück, wenn ok. */
+function kalibPruefe(r) {
+  if (r.ok) return true;
+  if (r.abgelehnt || r.beschaeftigt) { kalibBox("fehler", r.meldung || "Nicht möglich."); return false; }
+  kalibFehlerSeite(r);
+  return false;
+}
+
+/* Schritt 1: Controller prüfen */
+async function kalibSchritt1() {
+  kalib.schritt = 1;
+  kalibMessStopp();
+  kalib.md = { mitte: null, umfang: null };
+  kalib.vorherGesendet = false; kalib.restore = false; kalib.proben = 0;
+  kalibTitel("1/9 Controller prüfen");
+  kalibInhalt('<p class="dunkel">Suche Controller ...</p>');
+  const r = await kalibRufe("geraete");
+  if (!r.ok) { kalibFehlerSeite(r); return; }
+  const liste = r.geraete || [];
+  const ds = liste.filter((g) => g.einstufung === "unterstuetzt");
+  let html = "<ul>";
+  if (!liste.length) html += "<li>Kein Controller über USB oder Bluetooth gefunden.</li>";
+  liste.forEach((g) => {
+    const k = g.einstufung === "unterstuetzt" ? "ok" : g.einstufung === "nur_usb" ? "warn" : "dunkel";
+    const t = g.einstufung === "unterstuetzt" ? "unterstützt" : g.einstufung === "nur_usb" ? "bitte per USB anschließen" : "nicht möglich";
+    html += '<li><span class="' + k + '">' + esc(g.name) + " [" + esc(g.bus) + "]: " + t + "</span><br><small>" + esc(g.hinweis) + "</small></li>";
+  });
+  html += "</ul>";
+  const mockOk = window.GT_NATIV && window.GT_NATIV.kalibMock;
+  let padOk = !!mockOk;
+  if (!padOk && zustand.aktuellesPad) { const q = parseId(zustand.aktuellesPad.id || ""); padOk = q.vid === "054c" && q.pid === "0ce6"; }
+  html += '<h3>Bitte vorher prüfen</h3><ul><li>DualSense per <b>USB-Kabel</b> angeschlossen</li><li><b>Steam geschlossen</b></li>' +
+          "<li>Controller auf den Tisch legen</li><li>Kabel während des Vorgangs <b>nicht</b> abziehen</li></ul>";
+  if (!padOk && ds.length === 1) html += '<p class="warn">Bitte eine Taste am DualSense drücken, damit er im Fenster ausgewählt ist.</p>';
+  html += '<button id="k1Neu" type="button">Neu prüfen</button> <button id="k1Weiter" type="button"' +
+          (ds.length === 1 && padOk ? "" : " disabled") + ">Weiter</button>";
+  kalibInhalt(html);
+  kalibKnopf("k1Neu", kalibSchritt1);
+  kalibKnopf("k1Weiter", kalibSchritt2);
+}
+
+/* Schritt 2: Sichern */
+async function kalibSchritt2() {
+  kalib.schritt = 2;
+  kalibTitel("2/9 Sichern");
+  kalibInhalt('<p class="dunkel">Lese den Controller und sichere die Werte ...</p>');
+  const r = await kalibRufe("vorbereiten");
+  if (!kalibPruefe(r)) return;
+  kalibInhalt('<ul><li>Modell: ' + esc(r.modell) + "</li><li>Firmware: " + esc(r.firmware) + "</li><li>Adresse (MAC): " + esc(r.mac) +
+    "</li><li>Seriennummer: " + esc(r.seriennummer || "nicht lesbar") + "</li><li>Speicher: " + esc(r.speicher) + "</li><li>Sicherungsdatei: <small>" +
+    esc(r.sicherung) + "</small></li></ul><p class=\"ok\">Die aktuellen Kalibrierwerte wurden gesichert. Bis jetzt wurde nichts am Controller geändert.</p>" +
+    '<button id="k2Weiter" type="button">Weiter</button>');
+  kalibKnopf("k2Weiter", () => kalibSchritt3());
+}
+
+/** Gemeinsamer Mess-Bereich (Mitte + Rand). beiFertig(true) sobald beides vorhanden. */
+function kalibMessBereichHtml() {
+  return '<div id="messBereich"><button id="mbMitte" type="button">1) Mitte messen (Sticks loslassen)</button> ' +
+    '<button id="mbUmfang" type="button" disabled>2) Rand messen (im Kreis drehen)</button>' +
+    '<div class="balken"><div id="kalibBalken"></div></div><div id="mbText" class="dunkel">Beide Schritte nacheinander ausführen.</div>' +
+    '<div class="ringe">' + kalibRingHtml("kalibRing_l") + kalibRingHtml("kalibRing_r") + "</div>" +
+    '<button id="mbUmfangFertig" type="button" hidden>Rand-Messung beenden</button></div>';
+}
+function kalibMessBereich(ziel, beiFertig) {
+  kalib.md = { mitte: null, umfang: null };
+  const text = (t, k) => { const e = $("mbText"); e.textContent = t; e.className = k || "dunkel"; };
+  const pruefeFertig = () => beiFertig(!!(kalib.md.mitte && kalib.md.umfang));
+  beiFertig(false);
+  $("mbMitte").addEventListener("click", () => {
+    kalib.md.mitte = null; beiFertig(false);
+    $("mbMitte").disabled = true; $("mbUmfang").disabled = true; $("mbUmfangFertig").hidden = true;
+    text("Beide Sticks loslassen, nichts berühren ...", "warn");
+    kalib.umfangCb = null;
+    const m = kalibNeueMess("mitte", ziel);
+    m.fertig = (mm) => {
+      kalib.mess = null;
+      $("mbMitte").disabled = false;
+      if (mm.mitte.l.length < KALIB_MITTE_MIN) {
+        text("Zu wenige Messdaten (" + mm.mitte.l.length + "). Fenster im Vordergrund lassen und Taste am Controller drücken. Bitte wiederholen.", "fehler");
+        return;
+      }
+      kalib.md.mitte = mm.mitte;
+      $("mbUmfang").disabled = false;
+      text("Mitte gemessen (" + mm.mitte.l.length + " Proben). Jetzt den Rand messen.", "ok");
+      pruefeFertig();
+    };
+    kalib.mess = m;
+  });
+  $("mbUmfang").addEventListener("click", () => {
+    kalib.md.umfang = null; beiFertig(false);
+    $("mbUmfang").disabled = true; $("mbMitte").disabled = true;
+    text("Beide Sticks langsam am Rand im Kreis drehen (2-3 Runden) ...", "warn");
+    const m = kalibNeueMess("umfang", ziel);
+    kalib.mess = m;
+    kalib.umfangCb = (voll) => { $("mbUmfangFertig").hidden = !voll; };
+  });
+  $("mbUmfangFertig").addEventListener("click", () => {
+    const m = kalib.mess;
+    if (!m) return;
+    kalib.md.umfang = { l: m.umfang.l.slice(), r: m.umfang.r.slice() };
+    kalibMessStopp();
+    $("mbUmfangFertig").hidden = true;
+    $("mbMitte").disabled = false; $("mbUmfang").disabled = false;
+    text("Rand gemessen.", "ok");
+    pruefeFertig();
+  });
+}
+function kalibMessDaten() { return { mitte: kalib.md.mitte, umfang: kalib.md.umfang }; }
+
+/* Schritt 3: Vorher messen */
+function kalibSchritt3() {
+  kalib.schritt = 3;
+  kalibMessStopp();
+  kalibTitel("3/9 Vorher messen");
+  kalibInhalt("<p>Zuerst messen wir den jetzigen Zustand der Sticks.</p>" + kalibMessBereichHtml() +
+    '<p><button id="k3Weiter" type="button" disabled>Weiter</button></p>');
+  kalibMessBereich("vorher", (fertig) => { $("k3Weiter").disabled = !fertig; });
+  kalibKnopf("k3Weiter", async () => {
+    const d = kalibMessDaten();
+    const r = await kalibRufe("messung", { phase: "vorher", daten: d });
+    if (!kalibPruefe(r)) return;
+    kalib.vorherMess = d; kalib.vorherGesendet = true;
+    kalibSchritt4();
+  });
+}
+
+/* Schritt 4: Mitte kalibrieren */
+function kalibSchritt4(gestartet) {
+  kalib.schritt = 4;
+  kalibMessStopp();
+  kalibTitel("4/9 Mitte kalibrieren");
+  if (!gestartet) {
+    kalibInhalt('<div class="kbox warn">Ab jetzt wird der Controller vorübergehend verändert (nur bis zum Ausschalten).</div>' +
+      '<button id="k4Start" type="button">Mitte-Kalibrierung starten</button> ' +
+      '<button id="k4Sich" type="button">Sicherungen / Wiederherstellen</button>');
+    kalibKnopf("k4Start", async () => {
+      const r = await kalibRufe("mitte_start");
+      if (!kalibPruefe(r)) return;
+      kalib.proben = 0;
+      kalibSchritt4(true);
+    });
+    kalibKnopf("k4Sich", kalibSicherungen);
+    return;
+  }
+  kalibInhalt('<p class="ok">Probe ' + kalib.proben + " von 4 erledigt.</p>" +
+    "<p>Sticks bewegen und wieder loslassen. Controller ruhig liegen lassen. Dann auf 'Weiter' klicken.</p>" +
+    '<button id="k4Probe" type="button">Weiter (Probe ' + (kalib.proben + 1) + " von 4)</button>");
+  kalibKnopf("k4Probe", async () => {
+    await new Promise((res) => setTimeout(res, 150));
+    const r = await kalibRufe("mitte_probe");
+    if (!kalibPruefe(r)) return;
+    kalib.proben = r.proben;
+    if (kalib.proben >= 4) {
+      const e = await kalibRufe("mitte_ende");
+      if (!kalibPruefe(e)) return;
+      kalibSchritt5();
+    } else kalibSchritt4(true);
+  });
+}
+
+/* Schritt 5: Umfang kalibrieren */
+function kalibSchritt5() {
+  kalib.schritt = 5;
+  kalibMessStopp();
+  kalibTitel("5/9 Umfang kalibrieren");
+  kalibInhalt('<p>Drehe beide Sticks langsam <b>ganz außen am Rand</b> im Kreis, mindestens 3 Runden, auch andersherum.</p>' +
+    '<button id="k5Start" type="button">Umfang-Kalibrierung starten</button>' +
+    '<div id="k5Bereich" hidden><div class="ringe">' + kalibRingHtml("kalibRing_l") + kalibRingHtml("kalibRing_r") + "</div>" +
+    '<p id="k5Text" class="dunkel"></p><button id="k5Fertig" type="button" disabled>Fertig</button></div>');
+  kalibKnopf("k5Start", async () => {
+    const r = await kalibRufe("umfang_start");
+    if (!kalibPruefe(r)) return;
+    $("k5Start").hidden = true; $("k5Bereich").hidden = false;
+    kalib.umfangStart = performance.now();
+    kalib.mess = kalibNeueMess("umfang", "kalib");
+    kalib.umfangCb = (voll, ts) => {
+      const s = (performance.now() - kalib.umfangStart) / 1000;
+      const bereit = voll && s >= KALIB_UMFANG_MIN_S;
+      $("k5Fertig").disabled = !bereit;
+      $("k5Text").textContent = bereit ? "Beide Ringe sind voll. Du kannst fertig klicken." :
+        (voll ? "Noch " + Math.ceil(KALIB_UMFANG_MIN_S - s) + " s weiter drehen ..." : "Ringe füllen sich beim Drehen ...");
+    };
+  });
+  kalibKnopf("k5Fertig", async () => {
+    kalibMessStopp();
+    const r = await kalibRufe("umfang_ende");
+    if (!kalibPruefe(r)) return;
+    kalibSchritt6();
+  });
+}
+
+/* Schritt 6: Nachher messen + Vorschau */
+function kalibSchritt6() {
+  kalib.schritt = 6;
+  kalibMessStopp();
+  kalibTitel("6/9 Nachher messen");
+  kalibInhalt('<div class="kbox warn"><b>PROBELAUF</b> - noch nichts dauerhaft gespeichert.' + (kalib.restore ? " (Sicherung probeweise zurückgespielt)" : "") + "</div>" +
+    kalibMessBereichHtml() + '<p><button id="k6Auswerten" type="button" disabled>Auswerten</button></p><div id="k6Vorschau"></div>');
+  kalibMessBereich("nachher", (fertig) => { $("k6Auswerten").disabled = !fertig; });
+  kalibKnopf("k6Auswerten", async () => {
+    const d = kalibMessDaten();
+    const r = await kalibRufe("messung", { phase: "nachher", daten: d });
+    if (!kalibPruefe(r)) return;
+    kalib.nachherMess = d; kalib.ergebnis = r;
+    $("k6Vorschau").innerHTML = kalibVorschauHtml(r) + '<p><button id="k6Weiter" type="button">Weiter zur Entscheidung</button></p>';
+    kalibKnopf("k6Weiter", kalibSchritt7);
+  });
+}
+function kalibSpurHtml(vor, nach) {
+  const pfad = (w) => w.map((r, i) => {
+    const a = (i * 10 + 5) * Math.PI / 180;
+    return (50 + 40 * Math.min(1.2, r) * Math.cos(a)).toFixed(1) + "," + (50 - 40 * Math.min(1.2, r) * Math.sin(a)).toFixed(1);
+  }).join(" ");
+  return '<svg viewBox="0 0 100 100" width="130" height="130"><circle cx="50" cy="50" r="40" fill="none" stroke="#008F11" stroke-dasharray="2 2"/>' +
+    '<polygon points="' + pfad(vor) + '" fill="none" stroke="#888"/><polygon points="' + pfad(nach) + '" fill="none" stroke="#00FF41" stroke-width="1.5"/></svg>';
+}
+function kalibVorschauHtml(r) {
+  const z = (v) => v.toFixed(3);
+  let html = '<table class="telemetrie"><thead><tr><th></th><th>Vorher</th><th>Nachher</th></tr></thead><tbody>';
+  [["l", "Linker Stick"], ["r", "Rechter Stick"]].forEach(([s, name]) => {
+    const v = r.vorher_bewertung[s], n = r.bewertung[s];
+    html += "<tr><td>" + name + ": Mitte-Versatz</td><td>" + z(v.mitte.versatz) + "</td><td>" + z(n.mitte.versatz) + " (" + esc(n.mitte.urteil) + ")</td></tr>" +
+      "<tr><td>" + name + ": voller Ausschlag</td><td>" + (v.umfang.voller_ausschlag ? "ja" : "nein") + "</td><td>" + (n.umfang.voller_ausschlag ? "ja" : "nein") + "</td></tr>" +
+      "<tr><td>" + name + ": Kreisfehler</td><td>" + z(v.umfang.kreisfehler) + "</td><td>" + z(n.umfang.kreisfehler) + "</td></tr>";
+  });
+  html += "</tbody></table><div class=\"ringe\">";
+  ["l", "r"].forEach((s) => { html += kalibSpurHtml(kalib.vorherMess.umfang[s], kalib.nachherMess.umfang[s]); });
+  html += '</div><p class="dunkel">Grau = vorher, grün = nachher.</p>';
+  html += r.bestanden ? '<div class="kbox ok">Bestanden.</div>' :
+    '<div class="kbox fehler">Nicht bestanden: ' + esc((r.gruende || []).join(" ")) + "</div>";
+  const ft = r.finetune || {};
+  if (ft.pruefung && ft.pruefung.warnungen && ft.pruefung.warnungen.length) html += '<p class="warn">' + esc(ft.pruefung.warnungen.join(" ")) + "</p>";
+  if (ft.alt && ft.neu) {
+    html += "<details><summary>Details: 12 Kalibrierwerte alt / neu</summary><table class=\"telemetrie\"><tbody>";
+    ft.neu.forEach((v, i) => { html += "<tr><td>" + KALIB_FT_NAMEN[i] + "</td><td>" + ft.alt[i] + "</td><td>" + v + "</td></tr>"; });
+    html += "</tbody></table><small>Bedeutung der Namen laut Community-Werkzeug, nur zur Anzeige.</small></details>";
+  }
+  return html;
+}
+
+/* Schritt 7: Entscheiden */
+function kalibSchritt7() {
+  kalib.schritt = 7;
+  const r = kalib.ergebnis;
+  kalibTitel("7/9 Entscheiden");
+  kalibInhalt('<div class="kbox warn"><b>PROBELAUF</b> - noch nichts dauerhaft gespeichert.</div>' +
+    (r.bestanden ? '<p class="ok">Die Messung ist bestanden.</p>' : '<p class="fehler">Nicht bestanden: ' + esc((r.gruende || []).join(" ")) + "</p>") +
+    '<p><button id="k7Verwerfen" type="button">Verwerfen (alten Zustand zurück)</button> ' +
+    (kalib.restore ? "" : '<button id="k7Nochmal" type="button">Nochmal kalibrieren</button> ') +
+    '<button id="k7Speichern" type="button"' + (r.bestanden ? "" : " disabled") + ">Dauerhaft speichern ...</button></p>");
+  kalibKnopf("k7Verwerfen", async () => {
+    const x = await kalibRufe("verwerfen");
+    if (!kalibPruefe(x)) return;
+    kalib.restore = false;
+    kalibSchritt3();
+  });
+  kalibKnopf("k7Nochmal", async () => {
+    const x = await kalibRufe("verwerfen");
+    if (!kalibPruefe(x)) return;
+    kalibSchritt4();
+  });
+  kalibKnopf("k7Speichern", kalibSchritt8);
+}
+
+/* Schritt 8: Bestätigen */
+function kalibSchritt8() {
+  kalib.schritt = 8;
+  kalibTitel("8/9 Bestätigen");
+  kalibInhalt('<div class="kbox fehler">Die neuen Werte werden <b>dauerhaft</b> in den Controller geschrieben. Das ist ein inoffizielles Verfahren ' +
+    "(wie bei bekannten Community-Werkzeugen). Sehr selten kann ein Controller dabei Schaden nehmen. Eine Sicherung der alten Werte liegt im Ordner " +
+    "~/.local/share/gamepadtest/kalibrier-backup/. Kabel jetzt <b>NICHT</b> abziehen.</div>" +
+    '<p><label><input type="checkbox" id="k8Haken"> Ich habe verstanden und möchte dauerhaft speichern</label></p>' +
+    '<p><button id="k8Zurueck" type="button">Zurück</button> <button id="k8Los" type="button" disabled>Jetzt dauerhaft speichern</button></p>');
+  let t = null;
+  $("k8Haken").addEventListener("change", (e) => {
+    clearTimeout(t); $("k8Los").disabled = true;
+    if (e.target.checked) { $("k8Los").textContent = "Jetzt dauerhaft speichern (3 s) ..."; t = setTimeout(() => { $("k8Los").disabled = false; $("k8Los").textContent = "Jetzt dauerhaft speichern"; }, 3000); }
+  });
+  kalibKnopf("k8Zurueck", () => { clearTimeout(t); kalibSchritt7(); });
+  kalibKnopf("k8Los", async () => {
+    const r = await kalibRufe("dauerhaft_speichern", { bestaetigung: "DAUERHAFT SPEICHERN" });
+    if (!kalibPruefe(r)) return;
+    kalibSchritt9(r);
+  });
+}
+
+/* Schritt 9: Fertig / Nachprüfen */
+function kalibSchritt9(r) {
+  kalib.schritt = 9;
+  kalibTitel("9/9 Fertig");
+  kalibInhalt('<div class="kbox ok">' + esc(r.meldung) + '</div><p><button id="k9Pruefen" type="button">Nachprüfen</button> ' +
+    '<button id="k9Zu" type="button">Schließen</button></p><div id="k9Ergebnis"></div>');
+  kalibKnopf("k9Pruefen", async () => {
+    const x = await kalibRufe("nachpruefen");
+    const e = $("k9Ergebnis");
+    e.innerHTML = '<div class="kbox ' + (x.ok ? "ok" : "fehler") + '">' + esc(x.meldung) + "</div>";
+  });
+  kalibKnopf("k9Zu", kalibSchliessen);
+}
+
+/* Sicherungen / Wiederherstellen */
+async function kalibSicherungen() {
+  kalibTitel("Sicherungen");
+  const r = await kalibRufe("sicherungen");
+  if (!kalibPruefe(r)) return;
+  let html = "<p>Sicherungen dieses Controllers (neueste zuerst):</p><ul>";
+  if (!r.sicherungen.length) html += "<li>keine</li>";
+  r.sicherungen.forEach((s, i) => {
+    html += "<li>" + esc(s.zeit) + " - " + esc(s.anlass) + (s.wiederherstellbar
+      ? ' <button type="button" data-i="' + i + '" class="kRest"' + (kalib.vorherGesendet ? "" : " disabled") + ">Probeweise zurückspielen</button>" : "") + "</li>";
+  });
+  html += "</ul>" + (kalib.vorherGesendet ? "" : '<p class="warn">Zurückspielen geht erst nach Schritt 3 (Vorher messen).</p>') +
+    '<button id="ksZurueck" type="button">Zurück</button>';
+  kalibInhalt(html);
+  kalibKnopf("ksZurueck", () => kalibSchritt4());
+  document.querySelectorAll(".kRest").forEach((b) => b.addEventListener("click", async () => {
+    const x = await kalibRufe("wiederherstellen_probe", { datei: r.sicherungen[+b.dataset.i].datei });
+    if (!kalibPruefe(x)) return;
+    kalib.restore = true;
+    kalibSchritt6();
+  }));
+}
+
+/* Öffnen / Schließen */
+function kalibOeffnen() {
+  if (!kalib.obj) return;
+  const d = $("kalibDialog");
+  kalib.offen = true;
+  if (d.showModal) d.showModal(); else d.setAttribute("open", "");
+  kalibSchritt1();
+}
+async function kalibSchliessen() {
+  if (kalib.busy && kalib.py === "SPEICHERT") { kalibBox("warn", "Es wird gerade gespeichert. Bitte warten ..."); return; }
+  if (KALIB_RAM.includes(kalib.py) && !window.confirm("Abbrechen? Der alte Zustand wird zurückgespielt.")) return;
+  kalibMessStopp();
+  if (kalib.py !== "LEER") {
+    const r = await kalibRufe("abbrechen");
+    if (r.meldung) logSystem("Kalibrierung: " + r.meldung);
+  }
+  kalib.offen = false;
+  const d = $("kalibDialog");
+  if (d.close) d.close(); else d.removeAttribute("open");
+}
+function verdrahteKalib() {
+  $("kalibBtn").addEventListener("click", kalibOeffnen);
+  $("kalibZu").addEventListener("click", kalibSchliessen);
+  $("kalibDialog").addEventListener("cancel", (e) => { e.preventDefault(); kalibSchliessen(); });
+  kalibVerbinde();
+}
+
+/* ===== 12. HAUPT-LOOP & START ===== */
+let fehlerGemeldet = false;
+let statusCache = "";
+
+/** Ein Frame: Pads abgleichen, normalisieren, rendern. */
+function tick(ts) {
+  requestAnimationFrame(tick);
+  try {
+    if (zustand.letzterFrame) {
+      const dt = ts - zustand.letzterFrame;
+      if (dt > 0) zustand.fps = zustand.fps ? zustand.fps * 0.9 + (1000 / dt) * 0.1 : 1000 / dt;
+    }
+    zustand.letzterFrame = ts;
+    abgleich();
+
+    let quelle = null, key = "demo";
+    if (zustand.demoAktiv) quelle = demo.erzeuge(ts);
+    else if (zustand.aktiverIndex !== null) {
+      quelle = holePads().find((p) => p.index === zustand.aktiverIndex) || null;
+      key = "pad" + zustand.aktiverIndex;
+    }
+    zustand.aktuellesPad = zustand.demoAktiv ? null : quelle;
+
+    const wrap = $("diagrammWrap");
+    if (quelle) {
+      if (quelle.timestamp !== zustand.letzterTs) { zustand.updates++; zustand.letzterTs = quelle.timestamp; }
+      if (ts - zustand.rateZeit >= 1000) { zustand.rate = zustand.updates; zustand.updates = 0; zustand.rateZeit = ts; }
+      const ctx = zustand.ctx[key] || (zustand.ctx[key] = neuerPadKontext());
+      const profil = PROFILE[zustand.profilKey];
+      const n = normalisiere(quelle, profil, ctx, ts, einstellungen);
+      zustand.aktuellesN = n;
+      logFlanken(n, profil);
+      renderDiagramm(n); renderSticks(n); renderTrigger(n); renderMatrix(quelle, n, profil);
+      wrap.classList.remove("gedimmt");
+      $("keinSignal").classList.add("aus");
+    } else {
+      zustand.vorher = null;
+      zustand.aktuellesN = null;
+      wrap.classList.add("gedimmt");
+      $("keinSignal").classList.remove("aus");
+      $("checkliste").classList.toggle("an", performance.now() - zustand.keinSignalSeit > KEIN_SIGNAL_HILFE_MS);
+    }
+    if (kalib.offen) kalibMessTick(zustand.aktuellesN, ts);
+    renderAkku(zustand.demoAktiv ? null : quelle, ts);
+    renderTelemetrie(quelle, ts);
+    const st = berechneStatus();
+    if (st.t + st.k !== statusCache) {
+      statusCache = st.t + st.k;
+      const sz = $("statuszeile");
+      sz.textContent = st.t; sz.className = "status " + st.k;
+    }
+    regen.zeichne(ts);
+  } catch (e) {
+    if (!fehlerGemeldet) { fehlerGemeldet = true; console.error("GamepadTest Fehler:", e); logSystem("Interner Fehler: " + e.message); }
+  }
+}
+
+/** Startet die Anwendung. */
+function start() {
+  zustand.profilKey = PROFILE[speicherLesen("gt.profil", "")] ? speicherLesen("gt.profil", "") : "generisch";
+  zustand.autoProfil = speicherLesen("gt.autoProfil", "true") !== "false";
+  if (zustand.autoProfil && !PROFILE[speicherLesen("gt.profil", "")]) zustand.profilKey = "generisch";
+  regen.init();
+  baueTelemetrie();
+  baueAnalogPanels();
+  baueDiagramm();
+  baueSwitcher();
+  verdrahteUI();
+  verdrahteKalib();
+  baueOverlay();
+  logSystem("GamepadTest gestartet");
+  requestAnimationFrame(tick);
+}
+start();
+
+// Test-Hooks (nur für automatisierte Prüfung ohne Browser)
+if (typeof window !== "undefined") window.__gt = { erkenneProfil, parseId, normalisiere, dekodiereHat, neuerPadKontext, demo, PROFILE, einstellungen, findeAkku,
+  kalib: { sektorIndex: kalibSektorIndex, esc, zustand: kalib } };
+})();
+</script>
+</body>
+</html>

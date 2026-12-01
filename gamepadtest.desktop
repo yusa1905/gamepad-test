@@ -1,0 +1,21 @@
+[Desktop Entry]
+Type=Application
+Name=Gamepad-Test
+GenericName=Controller-Tester
+Comment=Controller testen: Tasten, Sticks, Trigger, Vibration, Akku
+Exec=@BIN@/gamepadtest
+Icon=gamepadtest
+Terminal=false
+Categories=Utility;Game;Qt;
+Keywords=Gamepad;Controller;Joystick;PS5;Xbox;Akku;
+StartupNotify=true
+StartupWMClass=gamepadtest
+Actions=mock;kalibmock;
+
+[Desktop Action mock]
+Name=Akku-Testmodus (ohne Controller)
+Exec=@BIN@/gamepadtest --akku-mock
+
+[Desktop Action kalibmock]
+Name=Kalibrier-Testmodus (ohne Controller)
+Exec=@BIN@/gamepadtest --kalib-mock
