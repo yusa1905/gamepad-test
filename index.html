@@ -287,8 +287,8 @@ dialog b{color:var(--warn)}
     <li><b>Profile sind Vorschläge:</b> Die Roh-Matrix zeigt immer die Wahrheit. Unbekannte Indizes werden nie verworfen.</li>
     <li><b>Trigger:</b> Manche Treiber melden den Ruhewert 0 statt -1. Die Kalibrierung erkennt das automatisch (Reset-Knopf im Trigger-Panel).</li>
     <li><b>Vibration:</b> Nur in Chrome (Vibration-Actuator) zuverlässig, in Firefox meist nicht.</li>
-    <li><b>Sticks kalibrieren:</b> Nur im Programm, nur für einen original DualSense (PS5) per USB-Kabel, Steam muss geschlossen sein. Erst ein Probelauf (nur vorübergehend), erst nach ausdrücklicher Bestätigung wird dauerhaft gespeichert. Die alten Werte werden vorher gesichert (~/.local/share/gamepadtest/kalibrier-backup/). Xbox, 8BitDo, Manba, PS4 und DualSense Edge: in diesem Programm nicht möglich.</li>
-    <li><b>Akku:</b> Nur im Programm GamepadTest verfügbar (Browser liefern keinen Akkustand). Die Werte kommen aus dem Linux-Treiber (sysfs/upower). PS4/PS5: zuverlässig, per USB und Bluetooth. Xbox: nur mit xpadneo (Bluetooth) oder xone (Dongle), mit dem Standard-Treiber xpad per USB meist kein Wert. 8BitDo/Manba: je nach Modus, im Switch-Modus nur grobe Stufen (mit „~“). Steam-Input verdeckt die Zuordnung (dann „n/v“ oder „*“ = geschätzt). Diagnose: Terminal, <b>python3 ~/GamepadTest/akku.py</b></li>
+    <li><b>Sticks kalibrieren:</b> Nur im Programm, nur für einen original DualSense (PS5) per USB-Kabel, Steam muss geschlossen sein. Erst ein Probelauf (nur vorübergehend), erst nach ausdrücklicher Bestätigung wird dauerhaft gespeichert. Die alten Werte werden vorher gesichert (Linux: ~/.local/share/gamepadtest/kalibrier-backup/, Windows: %LOCALAPPDATA%\gamepadtest\kalibrier-backup\). Xbox, 8BitDo, Manba, PS4 und DualSense Edge: in diesem Programm nicht möglich.</li>
+    <li><b>Akku:</b> Nur im Programm GamepadTest verfügbar (Browser liefern keinen Akkustand). Linux: Werte aus dem Treiber (sysfs/upower). Windows: direkt aus den Controller-Daten (PS4/PS5/Switch), über XInput (Xbox &amp; Co., nur grobe Stufen mit „~“) und die Bluetooth-Akkuanzeige von Windows. PS4/PS5: zuverlässig, per USB und Bluetooth. Xbox unter Linux: nur mit xpadneo (Bluetooth) oder xone (Dongle), mit dem Standard-Treiber xpad per USB meist kein Wert; per Kabel/Dongle ohne Akkumeldung gibt es auf beiden Systemen keinen Wert. 8BitDo/Manba: je nach Modus, im Switch-Modus nur grobe Stufen (mit „~“). Steam-Input verdeckt die Zuordnung (dann „n/v“ oder „*“ = geschätzt). Diagnose: Terminal im Programmordner, <b>python3 akku.py</b> (Windows: <b>py akku.py</b>)</li>
   </ul>
   <form method="dialog"><button>Schließen</button></form>
 </dialog>
@@ -1098,6 +1098,17 @@ function akkuWoerter(n) {
 function findeAkku(gp, pads, akkus) {
   const keine = { akku: null, sicherheit: "keine", grund: "" };
   if (!gp || !akkus || !akkus.length) return keine;
+  // Windows/XInput: Chromium meldet "... (XInput STANDARD GAMEPAD)" ohne VID/PID -> Zuordnung über die XInput-Reihenfolge
+  if (/xinput/i.test(gp.id || "")) {
+    const xi = akkus.filter((a) => a.quelle === "xinput").sort((a, b) => a.xinput - b.xinput);
+    if (xi.length) {
+      const xpads = (pads || [gp]).filter((p) => /xinput/i.test(p.id || "")).sort((a, b) => a.index - b.index);
+      if (xi.length === 1 && xpads.length <= 1) return { akku: xi[0], sicherheit: "sicher", grund: "XInput" };
+      let pos = xpads.findIndex((p) => p.index === gp.index);
+      if (pos < 0) pos = 0;
+      return { akku: xi[Math.min(pos, xi.length - 1)], sicherheit: "geschaetzt", grund: "XInput-Reihenfolge" };
+    }
+  }
   const { vid, pid } = parseId(gp.id || "");
   if (vid && pid) {
     const kand = akkus.filter((a) => a.vid === vid && a.pid === pid);
@@ -1131,7 +1142,12 @@ function findeAkku(gp, pads, akkus) {
 
 const AKKU_STATUS = { "Charging": "lädt ⚡", "Discharging": "Akku", "Full": "voll", "Not charging": "Kabel (lädt nicht)", "Unknown": "" };
 const AKKU_BUS = { usb: "USB", bluetooth: "Bluetooth" };
-const AKKU_NV = "Kein Akkuwert: Controller per Kabel ohne Akku, Steam-Input/virtueller Controller, oder Treiber meldet keinen Akku (z. B. Xbox über xpad/USB).";
+const AKKU_NV = "Kein Akkuwert: Controller per Kabel ohne Akku, Steam-Input/virtueller Controller, oder Treiber meldet keinen Akku (z. B. Xbox über xpad/USB, XInput-Dongle ohne Akkumeldung).";
+/** Sicherungsordner der Kalibrierung, wie ihn das Programm meldet. */
+function sicherungsOrdner() {
+  const n = window.GT_NATIV || {};
+  return n.sicherungsOrdner || "~/.local/share/gamepadtest/kalibrier-backup/";
+}
 
 /** Setzt Badge-Darstellung. */
 function setzeAkkuBadge(text, tip, farbe, fuellKlasse, breite) {
@@ -1970,7 +1986,7 @@ function kalibSchritt8() {
   kalibTitel("8/9 Bestätigen");
   kalibInhalt('<div class="kbox fehler">Die neuen Werte werden <b>dauerhaft</b> in den Controller geschrieben. Das ist ein inoffizielles Verfahren ' +
     "(wie bei bekannten Community-Werkzeugen). Sehr selten kann ein Controller dabei Schaden nehmen. Eine Sicherung der alten Werte liegt im Ordner " +
-    "~/.local/share/gamepadtest/kalibrier-backup/. Kabel jetzt <b>NICHT</b> abziehen.</div>" +
+    esc(sicherungsOrdner()) + ". Kabel jetzt <b>NICHT</b> abziehen.</div>" +
     '<p><label><input type="checkbox" id="k8Haken"> Ich habe verstanden und möchte dauerhaft speichern</label></p>' +
     '<p><button id="k8Zurueck" type="button">Zurück</button> <button id="k8Los" type="button" disabled>Jetzt dauerhaft speichern</button></p>');
   let t = null;

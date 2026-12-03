@@ -1,0 +1,2 @@
+PySide6
+hidapi; sys_platform == "win32"

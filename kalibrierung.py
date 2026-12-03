@@ -12,7 +12,10 @@ Controller-Speicher (NVS).
 # dokumentiert. Jede unerwartete Antwort führt zum sofortigen Abbruch.
 """
 import datetime
-import fcntl
+try:
+    import fcntl  # nur Linux (hidraw-ioctl)
+except ImportError:  # Windows: keine echte Kalibrierung, nur Testmodus
+    fcntl = None
 import json
 import math
 import os
@@ -27,7 +30,19 @@ import time
 # ============================================================================
 # 1. Konstanten
 # ============================================================================
-SICHERUNGS_ORDNER = os.path.join(os.path.expanduser("~"), ".local", "share", "gamepadtest", "kalibrier-backup")
+WINDOWS = sys.platform == "win32"
+
+
+def daten_ordner():
+    """Programmdaten: Linux ~/.local/share/gamepadtest, Windows %LOCALAPPDATA%\\gamepadtest."""
+    if WINDOWS:
+        basis = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local")
+        return os.path.join(basis, "gamepadtest")
+    return os.path.join(os.path.expanduser("~"), ".local", "share", "gamepadtest")
+
+
+DATEN_ORDNER = daten_ordner()
+SICHERUNGS_ORDNER = os.path.join(DATEN_ORDNER, "kalibrier-backup")
 
 BUS_USB = 3
 BUS_BLUETOOTH = 5
@@ -167,7 +182,7 @@ def bewerte_geraet(bus_nr, vid, pid):
         return "gesperrt_ds4", ("PS4-Controller: technisch möglich, aber die alten Werte lassen sich nicht auslesen. "
                                 "Ohne Sicherung wird bewusst nichts angeboten.")
     if vid == "045e":
-        return "nicht_unterstuetzt", "Xbox-Controller: unter Linux gibt es keinen belegten Weg zur Kalibrierung."
+        return "nicht_unterstuetzt", "Xbox-Controller: es gibt keinen belegten Weg zur Kalibrierung."
     if vid == "2dc8":
         return "nicht_unterstuetzt", ("8BitDo: kein belegtes Protokoll. Manche Modelle lassen sich per Tastenkombination "
                                       "oder Hersteller-Software kalibrieren (siehe Anleitung des Herstellers).")
@@ -176,7 +191,10 @@ def bewerte_geraet(bus_nr, vid, pid):
 
 
 def finde_geraete(sysfs_root="/sys"):
-    """Listet bekannte Controller über sysfs auf. Öffnet KEINE Gerätedatei."""
+    """Listet bekannte Controller über sysfs auf. Öffnet KEINE Gerätedatei.
+    Unter Windows: siehe finde_geraete_windows()."""
+    if WINDOWS and sysfs_root == "/sys":
+        return finde_geraete_windows()
     basis = os.path.join(sysfs_root, "class", "hidraw")
     try:
         namen = sorted(os.listdir(basis), key=lambda s: int(re.sub(r"\D", "", s) or 0))
@@ -212,6 +230,102 @@ def finde_geraete(sysfs_root="/sys"):
     return ergebnis
 
 
+# ---------------------------------------------------------------------------
+# Windows: Gerätesuche über hidapi
+# ---------------------------------------------------------------------------
+WIN_BUS = {1: BUS_USB, 2: BUS_BLUETOOTH}
+REPORT_PAIRING = 0x09  # nur lesen; so holt auch der Linux-Treiber hid-playstation die MAC
+
+
+def _hid_modul():
+    try:
+        import hid  # Paket "hidapi"
+        return hid
+    except ImportError:
+        return None
+
+
+def _pfad_text(pfad):
+    return pfad.decode("utf-8", "replace") if isinstance(pfad, bytes) else str(pfad)
+
+
+def win_geraete_id(pfad):
+    """Kurze, stabile Kennung für einen Windows-HID-Pfad (ersetzt den hidraw-Namen)."""
+    import hashlib
+    return "win-" + hashlib.sha1(_pfad_text(pfad).lower().encode("utf-8")).hexdigest()[:12]
+
+
+def _win_bus(d):
+    bus = WIN_BUS.get(d.get("bus_type"))
+    if bus is None:
+        p = _pfad_text(d.get("path")).lower()
+        bus = BUS_BLUETOOTH if ("00001124-0000-1000-8000-00805f9b34fb" in p or "bth" in p) else BUS_USB
+    return bus
+
+
+def _win_enumerate(hid_mod):
+    """Gamepad-Schnittstellen bekannter Hersteller, je Pfad einmal."""
+    ergebnis, gesehen = [], set()
+    for d in hid_mod.enumerate():
+        vid = "%04x" % (d.get("vendor_id") or 0)
+        if vid not in BEKANNTE_HERSTELLER:
+            continue
+        if d.get("usage_page") != 1 or d.get("usage") not in (4, 5, 8):
+            continue
+        pfad = d.get("path")
+        if pfad in gesehen:
+            continue
+        gesehen.add(pfad)
+        ergebnis.append(d)
+    return ergebnis
+
+
+def _win_mac_usb(hid_mod, pfad):
+    """MAC eines DualSense per USB aus dem Pairing-Report 0x09 (nur lesen), Format wie Linux (HID_UNIQ)."""
+    dev = hid_mod.device()
+    try:
+        dev.open_path(pfad)
+        buf = bytes(dev.get_feature_report(REPORT_PAIRING, 64))
+    except (OSError, IOError, ValueError):
+        return ""
+    finally:
+        try:
+            dev.close()
+        except Exception:
+            pass
+    if len(buf) < 7 or buf[0] != REPORT_PAIRING:
+        return ""
+    return ":".join("%02x" % b for b in reversed(buf[1:7]))
+
+
+def finde_geraete_windows(hid_mod=None):
+    """Windows-Gegenstück zu finde_geraete(). Öffnet nur einen DualSense per USB, und auch den nur
+    lesend (Pairing-Report 0x09), um die MAC zu bestimmen."""
+    hid_mod = hid_mod or _hid_modul()
+    if hid_mod is None:
+        return []
+    ergebnis = []
+    try:
+        liste = _win_enumerate(hid_mod)
+    except Exception:
+        return []
+    for d in liste:
+        vid = "%04x" % d.get("vendor_id")
+        pid = "%04x" % d.get("product_id")
+        bus_nr = _win_bus(d)
+        einstufung, hinweis = bewerte_geraet(bus_nr, vid, pid)
+        bus = {BUS_USB: "usb", BUS_BLUETOOTH: "bluetooth"}.get(bus_nr, "andere")
+        if bus_nr == BUS_USB and vid == VID_SONY and pid == PID_DUALSENSE:
+            mac = _win_mac_usb(hid_mod, d.get("path"))
+        else:
+            roh = re.sub(r"[^0-9a-fA-F]", "", d.get("serial_number") or "")
+            mac = ":".join(roh[i:i + 2] for i in range(0, 12, 2)).lower() if len(roh) == 12 else ""
+        ergebnis.append({"hidraw": win_geraete_id(d.get("path")), "bus": bus, "bus_nr": bus_nr, "vid": vid, "pid": pid,
+                         "name": (d.get("product_string") or "").strip(), "mac": mac,
+                         "einstufung": einstufung, "hinweis": hinweis})
+    return ergebnis
+
+
 # ============================================================================
 # Protokolldatei
 # ============================================================================
@@ -221,7 +335,7 @@ class Protokolldatei:
     def __init__(self, pfad):
         self.pfad = pfad
         os.makedirs(os.path.dirname(pfad), mode=0o700, exist_ok=True)
-        fd = os.open(pfad, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_CLOEXEC, 0o600)
+        fd = os.open(pfad, os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_CLOEXEC", 0), 0o600)
         os.close(fd)
 
     def schreibe(self, zeile):
@@ -254,7 +368,9 @@ class HidrawTransport:
         self.pfad = pfad_dev
         self.groessen = dict(feature_groessen)
         self.protokoll = protokoll
-        self.fd = os.open(pfad_dev, os.O_RDWR | os.O_CLOEXEC)
+        if fcntl is None:
+            raise KalibFehler("hidraw gibt es nur unter Linux.")
+        self.fd = os.open(pfad_dev, os.O_RDWR | getattr(os, "O_CLOEXEC", 0))
 
     def _log(self, text):
         if self.protokoll:
@@ -301,6 +417,108 @@ class HidrawTransport:
                 self.fd = None
 
 
+class WinHidTransport:
+    """Windows: genau ein HID-Gerät über hidapi (Feature-Reports). Gleiche Schnittstelle wie HidrawTransport."""
+
+    def __init__(self, pfad, feature_groessen, protokoll=None, hid_mod=None):
+        assert not _MOCK_MODUS, "Im Mock-Modus darf kein echtes Gerät geöffnet werden"
+        self.hid = hid_mod or _hid_modul()
+        if self.hid is None:
+            raise KalibFehler("Das Python-Paket 'hidapi' fehlt (pip install hidapi).")
+        self.pfad = pfad
+        self.groessen = dict(feature_groessen)
+        self.protokoll = protokoll
+        self.dev = self.hid.device()
+        try:
+            self.dev.open_path(pfad)
+        except (OSError, IOError) as e:
+            self.dev = None
+            raise KalibFehler("Der Controller lässt sich nicht öffnen: %s" % e)
+
+    def _log(self, text):
+        if self.protokoll:
+            self.protokoll.schreibe(text)
+
+    def _laenge(self, report_id):
+        if report_id not in self.groessen:
+            raise ProtokollFehler("Der Controller kennt den Report 0x%02x nicht." % report_id)
+        return 1 + self.groessen[report_id]
+
+    def sende(self, report_id, daten):
+        n = self._laenge(report_id)
+        daten = bytes(daten)
+        if 1 + len(daten) > n:
+            raise ProtokollFehler("Befehl zu lang für Report 0x%02x." % report_id)
+        puffer = bytearray(n)
+        puffer[0] = report_id
+        puffer[1:1 + len(daten)] = daten
+        self._log("SEND " + bytes(puffer).hex())
+        try:
+            res = self.dev.send_feature_report(bytes(puffer))
+        except (OSError, IOError, ValueError) as e:
+            raise ProtokollFehler("Senden an den Controller fehlgeschlagen: %s" % e)
+        if res is None or res < 0:
+            raise ProtokollFehler("Senden an den Controller fehlgeschlagen.")
+
+    def hole(self, report_id):
+        n = self._laenge(report_id)
+        try:
+            # Windows verlangt mindestens die größte Feature-Länge des Geräts; auf die echte Länge kürzen
+            roh = bytes(self.dev.get_feature_report(report_id, max(n, 512)))
+        except (OSError, IOError, ValueError) as e:
+            raise ProtokollFehler("Lesen vom Controller fehlgeschlagen: %s" % e)
+        if len(roh) < 1:
+            raise ProtokollFehler("Leere Antwort vom Controller.")
+        roh = roh[:n]
+        self._log("GET  " + roh.hex())
+        return roh
+
+    def info(self):
+        """(bus, vid, pid) des geöffneten Pfads, frisch aus der Geräteliste; (0, 0, 0), wenn er weg ist."""
+        try:
+            for d in self.hid.enumerate():
+                if d.get("path") == self.pfad:
+                    return _win_bus(d), d.get("vendor_id") & 0xFFFF, d.get("product_id") & 0xFFFF
+        except Exception:
+            pass
+        return 0, 0, 0
+
+    def schliessen(self):
+        if self.dev is not None:
+            try:
+                self.dev.close()
+            finally:
+                self.dev = None
+
+
+def _erzeuge_win_transport(geraet, protokoll, hid_mod=None):
+    """Windows: Pfad nur aus einer frischen Gerätesuche (über die Kennung), Größen aus dem Deskriptor."""
+    hid_mod = hid_mod or _hid_modul()
+    if hid_mod is None:
+        raise KalibFehler("Das Python-Paket 'hidapi' fehlt (pip install hidapi).")
+    kennung = geraet.get("hidraw", "")
+    treffer = [d for d in _win_enumerate(hid_mod) if win_geraete_id(d.get("path")) == kennung]
+    if len(treffer) != 1:
+        raise KalibFehler("Ungültiges Gerät.")
+    pfad = treffer[0].get("path")
+    dev = hid_mod.device()
+    try:
+        dev.open_path(pfad)
+        groessen = parse_feature_groessen(bytes(dev.get_report_descriptor(4096)))
+    except (OSError, IOError, ValueError) as e:
+        raise KalibFehler("Der Report-Deskriptor des Controllers ist nicht lesbar: %s" % e)
+    finally:
+        try:
+            dev.close()
+        except Exception:
+            pass
+    fehlend = [hex(r) for r in (0x20, 0x80, 0x81, 0x82, 0x83) if r not in groessen]
+    if fehlend:
+        raise KalibFehler("Der Controller liefert nicht die erwarteten Berichte (%s). Zur Sicherheit abgebrochen."
+                          % ", ".join(fehlend))
+    return WinHidTransport(pfad, groessen, protokoll, hid_mod)
+
+
 def erzeuge_transport(geraet, protokoll=None, mock=None, sysfs_root="/sys"):
     """Transport-Fabrik. Mock: gibt den Mock zurück und öffnet NIE ein echtes Gerät.
     Echt: Gerätepfad nur aus der sysfs-Suche (hidraw-Name), Größen aus dem Deskriptor."""
@@ -309,6 +527,8 @@ def erzeuge_transport(geraet, protokoll=None, mock=None, sysfs_root="/sys"):
         mock.protokoll = protokoll
         return mock
     assert not _MOCK_MODUS
+    if WINDOWS and sysfs_root == "/sys":
+        return _erzeuge_win_transport(geraet, protokoll)
     name = geraet.get("hidraw", "")
     if not re.fullmatch(r"hidraw\d+", name):
         raise KalibFehler("Ungültiges Gerät.")
@@ -852,6 +1072,10 @@ def erzeuge_testmessung(versatz, umfang, proben=80):
 # ============================================================================
 def steam_laeuft():
     try:
+        if sys.platform == "win32":
+            r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq steam.exe", "/NH"], capture_output=True,
+                               text=True, timeout=3, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            return "steam.exe" in r.stdout.lower()
         return subprocess.run(["pgrep", "-x", "steam"], capture_output=True, timeout=3).returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False

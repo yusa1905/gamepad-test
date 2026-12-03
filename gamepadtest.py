@@ -73,9 +73,9 @@ class AkkuLeser(QObject):
                 if self._mock:
                     liste = akku.mock_akkus(time.monotonic())
                 else:
-                    sysfs = akku.lese_akkus(mit_upower=False)
+                    sysfs = akku.lese_schnell()
                     if runde % UPOWER_ALLE == 0:
-                        upower_cache = akku.lese_upower(sysfs)
+                        upower_cache = akku.lese_ergaenzung(sysfs)
                     liste = sysfs + upower_cache
                 daten = {"zeit": time.time(), "mock": self._mock, "akkus": liste}
             except Exception as e:  # Thread darf nie sterben
@@ -88,7 +88,8 @@ class AkkuLeser(QObject):
 BRUECKEN_BEFEHLE = {"geraete", "vorbereiten", "messung", "mitte_start", "mitte_probe", "mitte_ende", "umfang_start",
                     "umfang_ende", "verwerfen", "abbrechen", "dauerhaft_speichern", "nachpruefen", "sicherungen",
                     "wiederherstellen_probe"}
-KALIB_MOCK_ORDNER = Path.home() / ".local" / "share" / "gamepadtest" / "kalibrier-backup-test"
+DATEN_ORDNER = Path(kalibrierung.DATEN_ORDNER)
+KALIB_MOCK_ORDNER = DATEN_ORDNER / "kalibrier-backup-test"
 
 
 class KalibBruecke(QObject):
@@ -185,7 +186,7 @@ class Fenster(QMainWindow):
         if geo:
             self.restoreGeometry(geo)
 
-        daten_pfad = Path.home() / ".local" / "share" / "gamepadtest"
+        daten_pfad = DATEN_ORDNER
         daten_pfad.mkdir(parents=True, exist_ok=True)
         self.profil = QWebEngineProfile("gamepadtest", app)
         self.profil.setPersistentStoragePath(str(daten_pfad))
@@ -199,8 +200,13 @@ class Fenster(QMainWindow):
         skript.setName("gt_nativ")
         skript.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
         skript.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
-        skript.setSourceCode("window.GT_NATIV = {version: 3, mock: %s, kalib: true, kalibMock: %s};"
-                             % ("true" if MOCK else "false", "true" if KALIB_MOCK else "false"))
+        sicherung = str(KALIB_MOCK_ORDNER) if KALIB_MOCK else kalibrierung.SICHERUNGS_ORDNER
+        if not kalibrierung.WINDOWS:
+            sicherung = sicherung.replace(str(Path.home()), "~", 1)
+        skript.setSourceCode("window.GT_NATIV = {version: 3, mock: %s, kalib: true, kalibMock: %s, plattform: %s, "
+                             "sicherungsOrdner: %s};"
+                             % ("true" if MOCK else "false", "true" if KALIB_MOCK else "false",
+                                json.dumps("windows" if kalibrierung.WINDOWS else "linux"), json.dumps(sicherung)))
 
         # qwebchannel.js aus dem Qt-Ressourcensystem vor gt_nativ einfügen
         qwc = QFile(":/qtwebchannel/qwebchannel.js")
@@ -300,6 +306,12 @@ class Fenster(QMainWindow):
 
 
 def main():
+    if sys.platform == "win32":
+        try:  # eigenes Taskleisten-Symbol statt dem von Python
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("d6.gamepadtest")
+        except Exception:
+            pass
     QApplication.setApplicationName("GamepadTest")
     QGuiApplication.setDesktopFileName("gamepadtest")
     app = QApplication([sys.argv[0]] + [a for a in ARGS if a not in ("--akku-mock", "--kalib-mock", "--debug", "--software")])

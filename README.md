@@ -1,6 +1,6 @@
 # Gamepad-Test
 
-Matrix-Gamepad-Tester für Linux mit Akku-Anzeige und DualSense-Stick-Kalibrierung. Ein Programmfenster (Python, PySide6 + QtWebEngine) zum Testen von Controllern: Tasten, Sticks, Trigger, Vibration und Akkustand, im grünen Matrix-Stil.
+Matrix-Gamepad-Tester für Linux und Windows mit Akku-Anzeige und DualSense-Stick-Kalibrierung. Ein Programmfenster (Python, PySide6 + QtWebEngine) zum Testen von Controllern: Tasten, Sticks, Trigger, Vibration und Akkustand, im grünen Matrix-Stil.
 
 > **Vom Autor mit einem PlayStation-5-Controller (DualSense) getestet – funktioniert super.**
 >
@@ -35,9 +35,10 @@ Kalibrier-Assistent im Testmodus (`--kalib-mock`):
 - Vibrationstest
 - Demo-Modus ohne Controller
 - Matrix-Regen (abschaltbar)
-- **Akku in Prozent** über sysfs/upower, mit controllerspezifischen Grenzen
-  - PS4/PS5: per USB und Bluetooth
-  - Xbox: nur mit Zusatztreiber xpadneo (Bluetooth) oder xone (Funk-Stick), per USB meist kein Wert
+- **Akku in Prozent** (Linux: sysfs/upower; Windows: HID-Reports, XInput und Bluetooth-Akkuanzeige von Windows), mit controllerspezifischen Grenzen
+  - PS4/PS5: per USB und Bluetooth (Windows per Bluetooth: sobald der Controller seine vollen Reports sendet)
+  - Xbox unter Linux: nur mit Zusatztreiber xpadneo (Bluetooth) oder xone (Funk-Stick), per USB meist kein Wert
+  - Xbox unter Windows: über XInput, nur grobe Stufen (mit "~"); per Kabel kein Wert
   - 8BitDo/Manba: je nach Modus, im Switch-Modus nur grobe Stufen (mit "~")
   - Zwei gleiche Controller: Zuordnung nur geschätzt (mit "*")
 - **Stick-Kalibrierung, dauerhaft im Controller** – nur **DualSense per USB**, mit Sicherung, Wiederherstellung und Probelauf (siehe unten)
@@ -58,7 +59,22 @@ Danach "Gamepad-Test" im Startmenü suchen. Ohne Installation direkt starten:
 python3 gamepadtest.py
 ```
 
-Entfernen: `./deinstallieren.sh`. Beim ersten Mal eine Taste am Controller drücken, sonst zeigt der Browser-Unterbau nichts an. Das Fenster muss im Vordergrund sein, sonst gibt es keine Controllerdaten.
+Entfernen: `./deinstallieren.sh`.
+
+### Windows
+
+Voraussetzung: Python 3 von python.org. PySide6 und `hidapi` werden automatisch in einen Ordner `.venv` im Programmordner installiert.
+
+- **Direkt starten:** `start-windows.bat` doppelklicken (Optionen gehen auch: `start-windows.bat --akku-mock`).
+- **Installieren** (Startmenü inkl. Akku-/Kalibrier-Testmodus, Desktop-Symbol, ohne Administratorrechte):
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File installieren.ps1
+  ```
+- **Entfernen:** `powershell -ExecutionPolicy Bypass -File deinstallieren.ps1`
+
+Daten und Kalibrier-Sicherungen liegen unter Windows in `%LOCALAPPDATA%\gamepadtest\`.
+
+Beim ersten Mal eine Taste am Controller drücken, sonst zeigt der Browser-Unterbau nichts an. Das Fenster muss im Vordergrund sein, sonst gibt es keine Controllerdaten.
 
 Tastenkürzel: F11 Vollbild · Strg+R / F5 neu laden · Strg+Q beenden · Strg+Plus/Minus/0 Zoom
 
@@ -82,7 +98,8 @@ Der Knopf "Sticks kalibrieren" stellt Mitte und Rand der Sticks im Controller se
 - Nur original DualSense per **USB-Kabel**; Bluetooth wird abgelehnt. Steam vorher schließen, Controller auf den Tisch legen, Kabel nicht abziehen.
 - Zuerst ein **Probelauf**: Die neuen Werte gelten nur vorübergehend (bis zum Ausschalten), Vorher/Nachher wird angezeigt.
 - Erst nach ausdrücklicher Bestätigung ("Dauerhaft speichern") wird in den Controller geschrieben.
-- Sicherungen und Protokolle liegen in `~/.local/share/gamepadtest/kalibrier-backup/`; über "Sicherungen / Wiederherstellen" lässt sich ein alter Stand zurückspielen.
+- Unter Windows identisch über `hidapi` (gleiche Befehls-Whitelist, gleiche Prüfungen). **Unter Windows nicht am echten DualSense getestet**, nur mit dem simulierten Controller.
+- Sicherungen und Protokolle liegen in `~/.local/share/gamepadtest/kalibrier-backup/` (Windows: `%LOCALAPPDATA%\gamepadtest\kalibrier-backup\`); über "Sicherungen / Wiederherstellen" lässt sich ein alter Stand zurückspielen.
 - Notfall: Controller ausschalten (PS-Taste 10 Sekunden halten) und wieder einschalten, das verwirft jeden Probelauf.
 - Nicht möglich: Xbox, 8BitDo, Manba, PS4, DualSense Edge.
 - Die Kalibrierung behebt Versatz, aber keinen mechanischen Verschleiß.
@@ -94,7 +111,7 @@ Der Knopf "Sticks kalibrieren" stellt Mitte und Rand der Sticks im Controller se
 python3 -m unittest discover -s tests -v
 ```
 
-Die Tests laufen mit Fake-Dateisystemen und greifen nicht auf echte Geräte (`/dev/hidraw*`) zu.
+Die Tests laufen mit Fake-Dateisystemen bzw. einem Fake-hidapi und greifen nicht auf echte Geräte zu. Unter Windows: `.venv\Scripts\python -m unittest discover -s tests -v` (die sysfs/hidraw-Tests werden dort übersprungen).
 
 ## Projektstruktur
 
@@ -103,8 +120,12 @@ gamepadtest.py        Programmfenster (PySide6 + QtWebEngine), Brücke zu Akku/K
 index.html            Oberfläche (HTML/CSS/JS in einer Datei, Gamepad-API)
 akku.py               Akkustand über sysfs/upower
 kalibrierung.py       DualSense-Stick-Kalibrierung (HID) inkl. Sicherung/Wiederherstellung
-installieren.sh       Installation ohne Administratorrechte
-deinstallieren.sh     Entfernen
+installieren.sh       Installation ohne Administratorrechte (Linux)
+deinstallieren.sh     Entfernen (Linux)
+installieren.ps1      Installation ohne Administratorrechte (Windows)
+deinstallieren.ps1    Entfernen (Windows)
+start-windows.bat     Direktstart unter Windows (richtet .venv beim ersten Mal ein)
+requirements.txt      Python-Pakete (PySide6, unter Windows zusätzlich hidapi)
 gamepadtest.desktop   Starter-Vorlage
 tests/                unittest-Tests
 docs/screenshots/     Bilder für diese README

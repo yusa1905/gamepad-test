@@ -389,8 +389,9 @@ class T14Sicherungen(Basis):
     def test_schema_rechte_atomar(self):
         pfad = k.schreibe_sicherung(self.daten(), "vor-kalibrierung", self.ordner)
         self.assertRegex(os.path.basename(pfad), r"^dualsense_aabbccddee01_\d{8}-\d{6}_vor-kalibrierung\.json$")
-        self.assertEqual(stat.S_IMODE(os.stat(pfad).st_mode), 0o600)
-        self.assertEqual(stat.S_IMODE(os.stat(self.ordner).st_mode), 0o700)
+        if os.name == "posix":  # Windows kennt keine Unix-Rechte
+            self.assertEqual(stat.S_IMODE(os.stat(pfad).st_mode), 0o600)
+            self.assertEqual(stat.S_IMODE(os.stat(self.ordner).st_mode), 0o700)
         self.assertFalse([f for f in os.listdir(self.ordner) if f.startswith(".tmp")])
 
     def test_liste_filter(self):
@@ -511,6 +512,7 @@ class T16Abbruch(Basis):
         self.assertEqual(s.zustand, k.LEER)
 
 
+@unittest.skipIf(k.fcntl is None, "hidraw/ioctl gibt es nur unter Linux (Windows: test_windows.py)")
 class T17HidrawTransport(unittest.TestCase):
     """Transport nur mit gemocktem os.open / fcntl.ioctl - es wird nie ein echtes Gerät geöffnet."""
 

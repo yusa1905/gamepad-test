@@ -39,6 +39,17 @@ class FakeSysfs:
         os.symlink(ps, os.path.join(self.ps, name))
 
 
+def _symlinks_moeglich():
+    """Windows erlaubt Symlinks nur mit Entwicklermodus/Adminrechten."""
+    with tempfile.TemporaryDirectory() as t:
+        try:
+            os.symlink(t, os.path.join(t, "x"))
+            return True
+        except (OSError, NotImplementedError):
+            return False
+
+
+@unittest.skipUnless(_symlinks_moeglich(), "sysfs-Nachbau braucht Symlinks (nur Linux-Pfad)")
 class TestSysfs(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
